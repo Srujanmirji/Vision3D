@@ -2,7 +2,16 @@
 
 import { use, useEffect, useRef, useState } from "react";
 import { Camera, CheckCircle2, ImagePlus, Monitor, Send } from "lucide-react";
-import { checkHealth, formatUserError, getCaptureInfo, sendCapture, type GenerationMode } from "@/lib/api";
+import {
+  checkHealth,
+  formatUserError,
+  getCaptureInfo,
+  sendCapture,
+  sendViewsCapture,
+  type FourViews,
+  type GenerationMode,
+} from "@/lib/api";
+import { FourViewPicker } from "@/components/upload/FourViewPicker";
 import { DEFAULT_MAX_UPLOAD_BYTES, validateImageFile, type ValidatedImageInfo } from "@/lib/validation";
 import { PhotoTips } from "@/components/upload/PhotoTips";
 import { availableModes, ShapeModeSelect } from "@/components/upload/ShapeModeSelect";
@@ -31,6 +40,17 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
   // Round and box modes always run on the server's own machine, so they never need consent.
   const consentRequired = externalProcessing && mode === "auto";
   const [error, setError] = useState<string | null>(null);
+  // Four-photo links (?views=1) ask for front, left, back and right, when the server supports them.
+  const [askedForViews, setAskedForViews] = useState(false);
+  const [fourViewMode, setFourViewMode] = useState(false);
+  const [views, setViews] = useState<FourViews>({});
+  const viewsMode = askedForViews && fourViewMode;
+  const viewCount = Object.keys(views).length;
+  const viewsReady = Boolean(views.front) && viewCount >= 2;
+
+  useEffect(() => {
+    setAskedForViews(new URLSearchParams(window.location.search).get("views") === "1");
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -62,6 +82,7 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
       .then((health) => {
         setExternalProcessing(health.external_processing !== false);
         setModes(availableModes(health));
+        setFourViewMode(Boolean(health.four_view_mode));
       })
       .catch(() => {}); // keep asking for consent if the check fails
     return () => controller.abort();
@@ -83,11 +104,12 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
   }
 
   async function send() {
-    if (!photo || (consentRequired && !consent)) return;
+    if (viewsMode ? !viewsReady : !photo || (consentRequired && !consent)) return;
     setStage("sending");
     setError(null);
     try {
-      await sendCapture(token, photo.file, { allow_external_processing: consent, mode });
+      if (viewsMode) await sendViewsCapture(token, views);
+      else if (photo) await sendCapture(token, photo.file, { allow_external_processing: consent, mode });
       setStage("sent");
     } catch (err) {
       const failure = formatUserError(err);
@@ -144,7 +166,7 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
         {stage === "sent" && (
           <section className="flex flex-col items-center gap-3 rounded-[16px] border border-border-subtle bg-panel px-5 py-8 text-center">
             <CheckCircle2 aria-hidden className="h-10 w-10 text-emerald-400" />
-            <h1 className="text-lg font-semibold">Photo sent</h1>
+            <h1 className="text-lg font-semibold">{viewsMode ? "Photos sent" : "Photo sent"}</h1>
             <p className="inline-flex items-center gap-2 text-sm text-ink-secondary">
               <Monitor aria-hidden className="h-4 w-4" />
               Your 3D model is being generated on your computer. You can close this page.
@@ -152,7 +174,35 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
           </section>
         )}
 
-        {(stage === "ready" || stage === "sending") && (
+        {(stage === "ready" || stage === "sending") && viewsMode && (
+          <>
+            <div>
+              <h1 className="text-lg font-semibold">Take four photos of the object</h1>
+              <p className="mt-1 text-sm text-ink-secondary">
+                Same height and distance each time, a quarter turn apart, on a plain background. Front is required,
+                plus at least one more side.
+              </p>
+            </div>
+            <FourViewPicker value={views} onChange={setViews} disabled={stage === "sending"} />
+            {error && <AlertBanner tone="error">{error}</AlertBanner>}
+            <p className="text-xs text-ink-secondary">
+              Your photos are processed on the Vision3D server only (location data removed). The top and bottom are
+              inferred, not photographed.
+            </p>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={!viewsReady}
+              loading={stage === "sending"}
+              onClick={() => void send()}
+            >
+              <Send className="h-4 w-4" />
+              {stage === "sending" ? "Sending…" : `Send ${viewCount} photo${viewCount === 1 ? "" : "s"} to computer`}
+            </Button>
+          </>
+        )}
+
+        {(stage === "ready" || stage === "sending") && !viewsMode && (
           <>
             <div>
               <h1 className="text-lg font-semibold">Take a photo for your 3D model</h1>

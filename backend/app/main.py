@@ -60,7 +60,7 @@ from .storage import Storage, share_id, utc
 
 COOKIE = "vision3d_session"
 Mode = Literal["auto", "round", "box"]
-LOCAL_KINDS = ("sf3d", "local", "round", "box", "scan", "import")  # providers that keep photos on this machine
+LOCAL_KINDS = ("sf3d", "local", "round", "box", "scan", "import", "views")  # providers that keep photos on this machine
 GLB = "model/gltf-binary"
 SCAN_BODY_LIMIT = 200_000_000  # a full photo set; the browser shrinks each photo before upload
 DOWNLOAD: dict[int | str, dict[str, Any]] = {
@@ -150,6 +150,12 @@ def create_app(
     scanner = (
         Provider("scan-local", "Object Capture scan on this Mac", str(settings.scan_binary), "scan", True)
         if settings.scan_binary
+        else None
+    )
+
+    viewer = (
+        Provider("views-local", "Hunyuan3D-2mv from four photos on this Mac", str(settings.hunyuan_home), "views", True)
+        if settings.hunyuan_home
         else None
     )
 
@@ -303,6 +309,7 @@ def create_app(
             foreground_preview=foreground_supported,
             scan_mode=scanner is not None,
             scan_photo_range=(MIN_PHOTOS, MAX_PHOTOS),
+            four_view_mode=viewer is not None,
             provider_chain=capabilities,
             inference=jobs(request).inference_health(bool(providers)),
         )
@@ -496,6 +503,55 @@ def create_app(
         event("scan_queued", job_id=job_id, photos=str(len(images)))
         return JobCreated(job_id=job_id, status="queued")
 
+    async def queue_views(
+        request: Request,
+        owner: str,
+        views: dict[str, UploadFile | None],
+        claim: Callable[[str], None] | None = None,
+    ) -> str:
+        """Validate, strip and queue a four-photo job. Shared by the desktop upload and the phone capture."""
+        if viewer is None:
+            raise Failure("FOUR_VIEW_UNAVAILABLE", "Four-photo mode needs Hunyuan3D-2mv on the server's Mac.", 422)
+        given = {name: upload for name, upload in views.items() if upload is not None}
+        if "front" not in given or len(given) < 2:
+            raise Failure("INVALID_IMAGE", "Add the front photo and at least one more side.", 422)
+        rate.check(upload_peer(request, settings.trusted_proxy_ips))
+        queue = jobs(request)
+        if len(queue.active) >= settings.queue_limit:
+            raise Failure("QUEUE_FULL", "The generation queue is full.", 429)
+        job_id = secrets.token_hex(16)
+        store = storage(request)
+        folder = store.work / job_id / "views"
+        folder.mkdir(parents=True, mode=0o700)
+        try:
+            for name, upload in given.items():
+                raw = await read_photo(upload)
+                await run_in_threadpool(prepare_image, raw, folder / f"{name}.png")
+            if len(queue.active) >= settings.queue_limit:
+                raise Failure("QUEUE_FULL", "The generation queue is full.", 429)
+            if claim:
+                claim(job_id)
+            store.new_job(job_id, owner)
+            queue.enqueue(job_id, owner, (viewer,), False)
+        except BaseException:
+            shutil.rmtree(folder.parent, ignore_errors=True)
+            raise
+        event("views_queued", job_id=job_id, views=",".join(given))
+        return job_id
+
+    @api.post("/v1/views", status_code=202, tags=["Jobs"], responses=api_errors(403, 413, 422, 429, 503))
+    async def submit_views(
+        request: Request,
+        key: Owner,
+        front: Annotated[UploadFile, File(description="The object from the front.")],
+        left: Annotated[UploadFile | None, File(description="A quarter turn to your left.")] = None,
+        back: Annotated[UploadFile | None, File(description="From behind.")] = None,
+        right: Annotated[UploadFile | None, File(description="A quarter turn to your right.")] = None,
+    ) -> JobCreated:
+        """Four-photo mode: one shape from front, left, back and right photos (front plus at least one more)."""
+        views = {"front": front, "left": left, "back": back, "right": right}
+        return JobCreated(job_id=await queue_views(request, key, views), status="queued")
+
     importer = Provider("import", "Imported 3D file", "", "import", True)
 
     @api.post("/v1/models/import", status_code=202, tags=["Jobs"], responses=api_errors(403, 413, 422, 429))
@@ -598,6 +654,38 @@ def create_app(
             claim=claim,
             mode=mode,
         )
+        return CaptureInfo(expires_at=utc(record["expires"]), received=True)
+
+    @api.post(
+        "/v1/captures/{token}/views",
+        status_code=202,
+        tags=["Captures"],
+        responses=api_errors(403, 404, 409, 410, 413, 422, 429, 503),
+    )
+    async def capture_views(
+        request: Request,
+        token: str,
+        response: Response,
+        front: Annotated[UploadFile, File(description="The object from the front.")],
+        left: Annotated[UploadFile | None, File(description="A quarter turn to your left.")] = None,
+        back: Annotated[UploadFile | None, File(description="From behind.")] = None,
+        right: Annotated[UploadFile | None, File(description="A quarter turn to your right.")] = None,
+    ) -> CaptureInfo:
+        """Public: the phone sends front, left, back and right photos; the job belongs to the desktop session."""
+        response.headers["Cache-Control"] = "no-store"
+        check_origin(request)
+        record = require_capture(request, token)
+        if record["job_id"] is not None:
+            raise Failure("CAPTURE_USED", "Photos were already sent with this link.", 409)
+        if record["expires"] <= time.time():
+            raise Failure("EXPIRED", "This capture link expired. Scan a new code on your computer.", 410)
+
+        def claim(job_id: str) -> None:
+            if not storage(request).claim_capture(token, job_id):
+                raise Failure("CAPTURE_USED", "This link was already used or has expired.", 409)
+
+        views = {"front": front, "left": left, "back": back, "right": right}
+        await queue_views(request, record["owner"], views, claim)
         return CaptureInfo(expires_at=utc(record["expires"]), received=True)
 
     @api.get("/v1/captures/{token}/job", tags=["Captures"], responses=api_errors(404))

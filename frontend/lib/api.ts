@@ -79,6 +79,8 @@ export interface HealthResponse {
   /** Object Capture is installed on the server's Mac: many photos of one object, measured geometry. */
   scan_mode?: boolean;
   scan_photo_range?: [number, number];
+  /** Four-photo mode (front, left, back, right) is installed on the server's Mac. */
+  four_view_mode?: boolean;
   /** Round-object mode is available (needs local processing on the server). */
   round_mode?: boolean;
   /** Box mode is available (needs local processing on the server). */
@@ -135,6 +137,8 @@ export interface ModelAsset {
   texture_match?: TextureMatch | null;
   /** Set when the optional hybrid step replaced SF3D's shape with Hunyuan3D-2mini's. */
   hybrid?: { registration_error: number; texture: TextureMatch } | null;
+  /** Four-photo models: share of the surface the photos saw and each photo's outline match. */
+  multiview?: { observed_fraction: number; views: { view: ViewName; outline_iou: number }[] } | null;
 }
 
 export interface TextureMatch {
@@ -486,6 +490,18 @@ export async function createScanJob(files: File[], signal?: AbortSignal): Promis
   return requestJson<JobCreatedResponse>("/v1/scans", { method: "POST", body: formData, signal }, SCAN_UPLOAD_TIMEOUT_MS);
 }
 
+export type ViewName = "front" | "left" | "back" | "right";
+export type FourViews = Partial<Record<ViewName, File>>;
+
+/** Four-photo mode: front plus at least one of left, back and right. */
+export async function createViewsJob(views: FourViews, signal?: AbortSignal): Promise<JobCreatedResponse> {
+  const formData = new FormData();
+  for (const [view, file] of Object.entries(views)) {
+    if (file) formData.append(view, await shrinkForUpload(file));
+  }
+  return requestJson<JobCreatedResponse>("/v1/views", { method: "POST", body: formData, signal }, SCAN_UPLOAD_TIMEOUT_MS);
+}
+
 /** Use an existing exact model (binary glTF) instead of reconstructing one. */
 export async function importModel(file: File, signal?: AbortSignal): Promise<JobCreatedResponse> {
   const formData = new FormData();
@@ -611,6 +627,17 @@ export async function revokeShareLink(modelId: string, shareId: string, signal?:
 /** Desktop: start a phone-capture link owned by this session. */
 export async function createCapture(signal?: AbortSignal): Promise<CaptureSession> {
   return requestJson<CaptureSession>("/v1/captures", { method: "POST", signal });
+}
+
+/** Phone: send front plus any of left, back and right for this link. Sends no session cookie. */
+export async function sendViewsCapture(token: string, views: FourViews, signal?: AbortSignal): Promise<CaptureInfo> {
+  const formData = new FormData();
+  for (const [view, file] of Object.entries(views)) {
+    if (file) formData.append(view, await shrinkForUpload(file));
+  }
+  return requestJson<CaptureInfo>(`/v1/captures/${encodeURIComponent(token)}/views`, {
+    method: "POST", body: formData, credentials: "omit", signal,
+  }, SCAN_UPLOAD_TIMEOUT_MS);
 }
 
 /** Desktop: the job ID once the phone has sent its photo, otherwise null. */

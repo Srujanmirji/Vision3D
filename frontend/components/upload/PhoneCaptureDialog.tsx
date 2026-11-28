@@ -14,6 +14,8 @@ interface PhoneCaptureDialogProps {
   onClose: () => void;
   /** Called once the phone has sent its photo and the job exists in this session. */
   onJob: (jobId: string) => void;
+  /** Ask the phone for front, left, back and right photos instead of one. */
+  views?: boolean;
 }
 
 interface Pairing {
@@ -28,7 +30,7 @@ function minutesLeft(expiresAt: number): string {
   return ms <= 0 ? "Expired" : `${Math.ceil(ms / 60000)} min left`;
 }
 
-export function PhoneCaptureDialog({ open, onClose, onJob }: PhoneCaptureDialogProps) {
+export function PhoneCaptureDialog({ open, onClose, onJob, views = false }: PhoneCaptureDialogProps) {
   const [pairing, setPairing] = useState<Pairing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
@@ -55,6 +57,7 @@ export function PhoneCaptureDialog({ open, onClose, onJob }: PhoneCaptureDialogP
         ) {
           throw new Error("The server did not return a valid expiring HTTPS link.");
         }
+        if (views) target.searchParams.set("views", "1");
         const qrImage = await QRCode.toDataURL(target.href, {
           margin: 4,
           width: 220,
@@ -75,7 +78,7 @@ export function PhoneCaptureDialog({ open, onClose, onJob }: PhoneCaptureDialogP
       }
     })();
     return () => controller.abort();
-  }, [open, attempt]);
+  }, [open, attempt, views]);
 
   // Wait for the phone's photo; hand the job over as soon as it exists.
   useEffect(() => {
@@ -120,14 +123,18 @@ export function PhoneCaptureDialog({ open, onClose, onJob }: PhoneCaptureDialogP
     <Dialog
       open={open}
       onClose={onClose}
-      title="Take the photo with your phone"
+      title={views ? "Take the four photos with your phone" : "Take the photo with your phone"}
       eyebrow={
         <>
           <Smartphone className="h-3.5 w-3.5" />
           <span>Phone Camera</span>
         </>
       }
-      description="Scan the code with your phone camera, take the photo there, and it will appear here."
+      description={
+        views
+          ? "Scan the code with your phone camera, take front, left, back and right photos there, and the model will appear here."
+          : "Scan the code with your phone camera, take the photo there, and it will appear here."
+      }
     >
       {error ? (
         <AlertBanner tone="error" title="Phone capture unavailable">

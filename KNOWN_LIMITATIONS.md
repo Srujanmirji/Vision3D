@@ -14,3 +14,4 @@
 - **Engine choice.** SF3D remains the engine; TripoSR and Hunyuan3D-2mini (shape only) were benchmarked on this Mac, TRELLIS needs an NVIDIA GPU with 16 GB, and SPAR3D needs owner-approved gated access. See RECONSTRUCTION_BENCHMARK.md.
 - **Existing models.** Models generated before this change keep their original texture and pose. Regenerate them to get photo-projected colour and the upright pose.
 - **Hybrid shape.** Opt-in; adds about 2 minutes per photo on an M5 and is unmeasured on 8 GB Macs. Its visible outline is slightly looser than SF3D's; it is rejected (SF3D kept) when it cannot match the photo outline within 0.06 IoU.
+- **Four-photo mode.** About 5 minutes per object on an M5; unmeasured on 8 GB Macs. Photos must be level, a quarter turn apart and on a plain background; lighting in the photos is baked into the colours. The top and bottom are not photographed and are filled from nearby colours. Only synthetic renders have been tested so far.

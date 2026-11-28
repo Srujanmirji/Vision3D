@@ -14,7 +14,12 @@ export interface ScanImportPanelProps {
 
 const ACCEPTED_PHOTOS = "image/jpeg,image/png,image/webp";
 
-export function ScanImportPanel({ scanAvailable, photoRange, disabled = false, onJob }: ScanImportPanelProps) {
+export function ScanImportPanel({
+  scanAvailable,
+  photoRange,
+  disabled = false,
+  onJob,
+}: ScanImportPanelProps) {
   const headingId = useId();
   const photosId = useId();
   const modelId = useId();

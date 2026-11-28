@@ -9,6 +9,8 @@ import {
 } from "@/components/viewer/ModelViewport";
 import { ScanImportPanel } from "@/components/upload/ScanImportPanel";
 import { ImageInputPanel } from "@/components/upload/ImageInputPanel";
+import { FourViewPanel } from "@/components/upload/FourViewPanel";
+import { PhotoCountSwitch, type PhotoCount } from "@/components/upload/PhotoCountSwitch";
 import { ForegroundDialog } from "@/components/upload/ForegroundDialog";
 import {
   availableModes,
@@ -47,6 +49,7 @@ export function CreateWorkspace() {
   const pollingBudget = useRef<number | undefined>(undefined);
   const previewRef = useRef<string | null>(null);
 
+  const [photoCount, setPhotoCount] = useState<PhotoCount>("one");
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
 
@@ -348,6 +351,11 @@ export function CreateWorkspace() {
     [router]
   );
 
+  const fourViewAvailable = Boolean(health?.four_view_mode);
+  const photoSwitch = fourViewAvailable ? (
+    <PhotoCountSwitch value={photoCount} onChange={setPhotoCount} disabled={stage === "processing"} />
+  ) : null;
+
   const mayRetryUpload = Boolean(uploadedImage && hasConsent);
   const retryLabel = retryJobId
     ? "Check Job Status"
@@ -402,7 +410,18 @@ export function CreateWorkspace() {
           />
 
           <div className="flex flex-col gap-4">
+          {fourViewAvailable && photoCount === "four" ? (
+            <aside
+              aria-label="Four photos and generation"
+              className="flex flex-col rounded-[16px] border border-border-subtle bg-panel p-5"
+            >
+              <h2 className="text-sm font-semibold text-ink-primary">Input Images</h2>
+              {photoSwitch}
+              <FourViewPanel disabled={stage === "processing" || !backendOnline} onJob={handlePhoneJob} />
+            </aside>
+          ) : (
           <ImageInputPanel
+            headerAccessory={photoSwitch}
             uploadedImage={uploadedImage}
             onImageValidated={handleImageValidated}
             onPhoneJob={handlePhoneJob}
@@ -436,6 +455,7 @@ export function CreateWorkspace() {
             onGenerate={() => void handleGenerate()}
             fileInputRef={fileInputRef}
           />
+          )}
           <ScanImportPanel
             scanAvailable={Boolean(health?.scan_mode)}
             photoRange={health?.scan_photo_range ?? [20, 120]}
