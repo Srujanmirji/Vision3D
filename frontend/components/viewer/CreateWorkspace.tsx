@@ -438,6 +438,7 @@ export function CreateWorkspace() {
           />
           <ScanImportPanel
             scanAvailable={Boolean(health?.scan_mode)}
+            fourViewAvailable={Boolean(health?.four_view_mode)}
             photoRange={health?.scan_photo_range ?? [20, 120]}
             disabled={stage === "processing" || !backendOnline}
             onJob={handlePhoneJob}

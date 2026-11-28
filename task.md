@@ -12,6 +12,8 @@ Mark tasks complete only after verification.
 - [x] Benchmark SF3D, TripoSR and Hunyuan3D-2mini (shape) on identical cutouts; TRELLIS and SPAR3D assessed (NVIDIA-only / gated). See RECONSTRUCTION_BENCHMARK.md.
 - [x] Hybrid shape step (opt-in, licence accepted): Hunyuan3D-2mini shape registered and outline-fitted to SF3D, textured from photo and SF3D, gated against SF3D's outline. 8 of 9 regression cases accepted; headphones rejected.
 - [ ] Measure the hybrid on the client's 8 GB M1 Air before enabling it there.
+- [x] Four-photo mode (Hunyuan3D-2mv): endpoint, worker, per-photo camera fit, multi-photo texture, upload UI. Synthetic armchair: shape error 0.97% vs 1.68% front-only, 70% of surface from photos.
+- [ ] Test four-photo mode with real photos of a physical object.
 - [ ] Owner decision: request SPAR3D access on Hugging Face if it should be benchmarked.
 - [ ] Physical AR on iPhone and Android with a measured object.
 - [ ] Deploy to the live backend after approval; regenerate existing models to get the new texture and pose.

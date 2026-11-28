@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 from .fidelity import Fidelity, PhotoCamera
 from .hybrid import HybridReport
+from .multiview import MultiviewReport
 from .placement import Axis, Placement, Unit
 from .texture import TextureReport
 
@@ -59,6 +60,8 @@ class MeshInfo(BaseModel):
     texture_match: TextureReport | None = None
     # Set when the optional hybrid step replaced SF3D's shape with Hunyuan3D-2mini's.
     hybrid: HybridReport | None = None
+    # Set for four-photo models: how much of the surface the photos saw and each photo's outline match.
+    multiview: MultiviewReport | None = None
 
 
 class Model(MeshInfo):
@@ -139,6 +142,8 @@ class Health(BaseModel):
     foreground_preview: bool = False
     scan_mode: bool = False
     scan_photo_range: tuple[int, int] = (20, 120)
+    # Four-photo mode (front, left, back, right): needs the optional Hunyuan3D-2mv install.
+    four_view_mode: bool = False
     provider_chain: list[Capability]
     inference: InferenceHealth
 

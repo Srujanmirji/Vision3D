@@ -4,9 +4,11 @@ import { useId, useRef, useState, type ChangeEvent } from "react";
 import { Box, Images } from "lucide-react";
 import { AlertBanner, Button } from "@/components/ui";
 import { createScanJob, formatUserError, importModel } from "@/lib/api";
+import { FourViewPanel } from "./FourViewPanel";
 
 export interface ScanImportPanelProps {
   scanAvailable: boolean;
+  fourViewAvailable?: boolean;
   photoRange: [number, number];
   disabled?: boolean;
   onJob: (jobId: string) => void;
@@ -14,7 +16,13 @@ export interface ScanImportPanelProps {
 
 const ACCEPTED_PHOTOS = "image/jpeg,image/png,image/webp";
 
-export function ScanImportPanel({ scanAvailable, photoRange, disabled = false, onJob }: ScanImportPanelProps) {
+export function ScanImportPanel({
+  scanAvailable,
+  fourViewAvailable = false,
+  photoRange,
+  disabled = false,
+  onJob,
+}: ScanImportPanelProps) {
   const headingId = useId();
   const photosId = useId();
   const modelId = useId();
@@ -113,6 +121,8 @@ export function ScanImportPanel({ scanAvailable, photoRange, disabled = false, o
           (scripts/setup-local-scan.sh).
         </p>
       )}
+
+      {fourViewAvailable ? <FourViewPanel disabled={disabled || busy !== null} onJob={onJob} /> : null}
 
       <div className="flex flex-col gap-2 border-t border-border-subtle/60 pt-3">
         <label htmlFor={modelId} className="text-xs font-semibold text-ink-primary">

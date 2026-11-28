@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ScanImportPanel } from "@/components/upload/ScanImportPanel";
 
-const api = vi.hoisted(() => ({ createScanJob: vi.fn(), importModel: vi.fn() }));
+const api = vi.hoisted(() => ({ createScanJob: vi.fn(), importModel: vi.fn(), createViewsJob: vi.fn() }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   ...api,
@@ -45,5 +45,25 @@ describe("scan and import", () => {
     fireEvent.change(input, { target: { files: [new File(["glTF"], "chair.glb")] } });
     await waitFor(() => expect(api.importModel).toHaveBeenCalled());
     expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+
+  it("builds from four photos once the front and one more side are chosen", async () => {
+    api.createViewsJob.mockResolvedValue({ job_id: "views1", status: "queued" });
+    const onJob = vi.fn();
+    render(<ScanImportPanel scanAvailable={false} fourViewAvailable photoRange={[20, 120]} onJob={onJob} />);
+    const back = new File(["jpeg"], "back.jpg", { type: "image/jpeg" });
+    const front = new File(["jpeg"], "front.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("Back photo"), { target: { files: [back] } });
+    expect(screen.getByText(/Add the front photo and at least one more side/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Build from 1 photo" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Front photo (required)"), { target: { files: [front] } });
+    fireEvent.click(screen.getByRole("button", { name: "Build from 2 photos" }));
+    await waitFor(() => expect(onJob).toHaveBeenCalledWith("views1"));
+    expect(api.createViewsJob).toHaveBeenCalledWith({ back, front });
+  });
+
+  it("hides four-photo mode when the server lacks it", () => {
+    render(<ScanImportPanel scanAvailable={false} photoRange={[20, 120]} onJob={vi.fn()} />);
+    expect(screen.queryByLabelText(/Front photo/)).not.toBeInTheDocument();
   });
 });

@@ -19,6 +19,7 @@ from .fidelity import SF3D_CAMERA, compare
 from .hybrid import build as build_hybrid
 from .images import SOURCE_NAME
 from .mesh import MAX_TRIANGLES, finish_mesh, load_mesh
+from .multiview import load_photos, texture_from_views
 from .placement import move_camera, write_placed
 from .pose import FLAT_LIMIT, canonical_pose, flatness
 from .providers import (
@@ -26,6 +27,7 @@ from .providers import (
     LOCAL_MESH_RESOLUTION,
     LOCAL_SCRIPTS,
     LOCAL_TEXTURE_RESOLUTION,
+    MULTIVIEW_SCRIPT,
     SF3D_SCRIPT,
     Provider,
     hunyuan_env,
@@ -39,6 +41,7 @@ from .texture import TextureReport, refine, replace_base_colour
 
 logger = logging.getLogger("uvicorn.error")
 HUNYUAN_TIMEOUT = 300
+VIEWS_TIMEOUT = 420
 ERRORS = {
     "PROVIDER_UNAVAILABLE": "The generation provider is unavailable.",
     "QUOTA_EXCEEDED": "The generation provider has no quota available.",
@@ -414,6 +417,39 @@ async def scan_runner(
     return await asyncio.to_thread(finish_mesh, folder / "raw.glb", folder / "model.glb", config.max_model, False)
 
 
+async def views_runner(
+    provider: Provider,
+    folder: Path,
+    remove: bool,
+    config: Settings,
+    stage: Callable[[str], None],
+) -> MeshInfo:
+    """Four-photo mode: Hunyuan3D-2mv shape from the views, textured from those photos. Its home is `space`."""
+    stage("provider_running")
+    home = Path(provider.space)
+    views = folder.parent / "views"
+    await WARM.stop()  # one model in memory at a time
+    command = [str(home / "venv" / "bin" / "python"), str(MULTIVIEW_SCRIPT), str(views), str(folder / "shape.glb")]
+    async with asyncio.timeout(VIEWS_TIMEOUT):
+        await run_step(command, hunyuan_env(home), "Four-photo reconstruction failed. Retake the photos on a plain background.")
+    stage("validating")
+    return await asyncio.to_thread(texture_views, folder, views, config.max_model)
+
+
+def texture_views(folder: Path, views: Path, limit: int) -> MeshInfo:
+    shape = trimesh.load_scene(folder / "shape.glb", file_type="glb", process=False).to_mesh()
+    built = texture_from_views(shape, load_photos(views))
+    if built is None:
+        raise Failure(
+            "INVALID_MODEL",
+            "The shape did not match the front photo. Retake the photos with the object alone on a plain background.",
+        )
+    mesh, report = built
+    mesh.export(folder / "raw.glb")
+    info = finish_mesh(folder / "raw.glb", folder / "model.glb", limit, False)
+    return info.model_copy(update={"multiview": report})
+
+
 def import_model(source: Path, target: Path, limit: int) -> MeshInfo:
     """An existing exact model: validate it like generated output, within the phone triangle budget."""
     if len(load_mesh(source).faces) > MAX_TRIANGLES:
@@ -434,6 +470,8 @@ async def subprocess_runner(
         return await sf3d_runner(provider, folder, remove, config, stage)
     if provider.kind == "scan":
         return await scan_runner(provider, folder, remove, config, stage)
+    if provider.kind == "views":
+        return await views_runner(provider, folder, remove, config, stage)
     if provider.kind == "import":
         stage("validating")
         return await asyncio.to_thread(import_model, folder.parent / "upload.glb", folder / "model.glb", config.max_model)
