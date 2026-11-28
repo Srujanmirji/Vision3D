@@ -54,6 +54,37 @@ afterEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset());
 });
 
+describe("better shape switch", () => {
+  it("is offered only when the server has it, and reports changes", () => {
+    const onBetterShapeChange = vi.fn();
+    const { rerender } = panel({ betterShapeAvailable: false, onBetterShapeChange });
+    expect(screen.queryByRole("switch", { name: /Better shape/ })).not.toBeInTheDocument();
+    rerender(
+      <ImageInputPanel
+        uploadedImage={image}
+        onImageValidated={vi.fn()}
+        onClearImage={vi.fn()}
+        verifiedProviders={[]}
+        selectedProvider=""
+        onProviderChange={vi.fn()}
+        removeBackground
+        onRemoveBackgroundChange={vi.fn()}
+        allowExternalProcessing={false}
+        onAllowExternalProcessingChange={vi.fn()}
+        isGenerating={false}
+        onGenerate={vi.fn()}
+        onPhoneJob={vi.fn()}
+        fileInputRef={createRef<HTMLInputElement>()}
+        betterShapeAvailable
+        onBetterShapeChange={onBetterShapeChange}
+      />
+    );
+    expect(screen.getByText(/Quick: about 30 seconds/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: /Better shape/ }));
+    expect(onBetterShapeChange).toHaveBeenCalledWith(true);
+  });
+});
+
 describe("consent only when photos can leave the server", () => {
   it("asks for consent and blocks Generate until it is given", () => {
     panel({ consentRequired: true });

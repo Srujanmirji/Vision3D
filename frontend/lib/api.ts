@@ -81,6 +81,8 @@ export interface HealthResponse {
   scan_photo_range?: [number, number];
   /** Four-photo mode (front, left, back, right) is installed on the server's Mac. */
   four_view_mode?: boolean;
+  /** The slower hybrid shape step can be requested per photo. */
+  better_shape?: boolean;
   /** Round-object mode is available (needs local processing on the server). */
   round_mode?: boolean;
   /** Box mode is available (needs local processing on the server). */
@@ -233,6 +235,8 @@ export interface CreateJobOptions {
   allow_external_processing: boolean;
   provider?: string;
   remove_background?: boolean;
+  /** Add the slower hybrid shape step (Hunyuan3D-2mini), when the server offers it. */
+  better_shape?: boolean;
   mode?: GenerationMode;
   quality?: string;
   reviewedForeground?: ReviewedForeground;
@@ -466,6 +470,7 @@ export async function createJob(
   if (options.provider) {
     formData.append("provider", options.provider);
   }
+  if (options.better_shape) formData.append("better_shape", "true");
   if (typeof options.remove_background === "boolean") {
     formData.append("remove_background", String(options.remove_background));
   }
@@ -500,6 +505,13 @@ export async function createViewsJob(views: FourViews, signal?: AbortSignal): Pr
     if (file) formData.append(view, await shrinkForUpload(file));
   }
   return requestJson<JobCreatedResponse>("/v1/views", { method: "POST", body: formData, signal }, SCAN_UPLOAD_TIMEOUT_MS);
+}
+
+/** Re-run an existing quick one-photo model with the slower hybrid shape step; the result is a new model. */
+export async function improveModel(modelId: string, signal?: AbortSignal): Promise<JobCreatedResponse> {
+  return requestJson<JobCreatedResponse>(`/v1/models/${encodeURIComponent(modelId)}/better-shape`, {
+    method: "POST", signal,
+  });
 }
 
 /** Use an existing exact model (binary glTF) instead of reconstructing one. */

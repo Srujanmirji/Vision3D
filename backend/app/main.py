@@ -30,7 +30,7 @@ from .images import (
     foreground_preview,
     prepare_image,
 )
-from .jobs import Jobs, Runner, event, run_step, subprocess_runner
+from .jobs import BETTER_SHAPE_MARKER, Jobs, Runner, event, run_step, subprocess_runner
 from .mesh import document, load_mesh
 from .middleware import UploadBodyLimit
 from .placement import Placement, dimensions, matrix, move_camera, write_placed
@@ -60,7 +60,7 @@ from .storage import Storage, share_id, utc
 
 COOKIE = "vision3d_session"
 Mode = Literal["auto", "round", "box"]
-LOCAL_KINDS = ("sf3d", "local", "round", "box", "scan", "import", "views")  # providers that keep photos on this machine
+LOCAL_KINDS = ("sf3d", "local", "round", "box", "scan", "import", "views", "improve")  # providers that keep photos on this machine
 GLB = "model/gltf-binary"
 SCAN_BODY_LIMIT = 200_000_000  # a full photo set; the browser shrinks each photo before upload
 DOWNLOAD: dict[int | str, dict[str, Any]] = {
@@ -155,6 +155,12 @@ def create_app(
 
     viewer = (
         Provider("views-local", "Hunyuan3D-2mv from four photos on this Mac", str(settings.hunyuan_home), "views", True)
+        if settings.hunyuan_home
+        else None
+    )
+
+    improver = (
+        Provider("improve-local", "Better shape for an existing model", str(settings.hunyuan_home), "improve", True)
         if settings.hunyuan_home
         else None
     )
@@ -310,6 +316,7 @@ def create_app(
             scan_mode=scanner is not None,
             scan_photo_range=(MIN_PHOTOS, MAX_PHOTOS),
             four_view_mode=viewer is not None,
+            better_shape=settings.hunyuan_home is not None,
             provider_chain=capabilities,
             inference=jobs(request).inference_health(bool(providers)),
         )
@@ -384,8 +391,11 @@ def create_app(
         claim: Callable[[str], None] | None = None,
         mode: Mode = "auto",
         foreground_mask: UploadFile | None = None,
+        better_shape: bool = False,
     ) -> str:
         """Validate, strip and queue one upload. Shared by desktop uploads and phone captures."""
+        if better_shape and not settings.hunyuan_home:
+            raise Failure("BETTER_SHAPE_UNAVAILABLE", "Better shape needs Hunyuan3D-2mini on the server's Mac.", 422)
         rate.check(upload_peer(request, settings.trusted_proxy_ips))
         if mode != "auto":
             if mode not in shape_providers:
@@ -428,6 +438,8 @@ def create_app(
                 if len(mask_bytes) > MAX_MASK_BYTES:
                     raise Failure("INVALID_MASK", "The mask exceeds the size limit.", 413)
                 await run_in_threadpool(apply_reviewed_mask, folder / "input.png", mask_bytes)
+            if better_shape:
+                (folder / BETTER_SHAPE_MARKER).touch()
             if len(queue.active) >= settings.queue_limit:
                 raise Failure("QUEUE_FULL", "The generation queue is full.", 429)
             if claim:
@@ -456,10 +468,13 @@ def create_app(
         foreground_mask: Annotated[
             UploadFile | None, File(description="Optional reviewed PNG mask for local SF3D only.")
         ] = None,
+        better_shape: Annotated[
+            bool, Form(description="Add the slower Hunyuan3D-2mini hybrid shape step (about 2-3 min).")
+        ] = False,
     ) -> JobCreated:
         job_id = await start_job(
             request, key, image, allow_external_processing, remove_background, provider,
-            mode=mode, foreground_mask=foreground_mask,
+            mode=mode, foreground_mask=foreground_mask, better_shape=better_shape,
         )
         return JobCreated(job_id=job_id, status="queued")
 
@@ -551,6 +566,41 @@ def create_app(
         """Four-photo mode: one shape from front, left, back and right photos (front plus at least one more)."""
         views = {"front": front, "left": left, "back": back, "right": right}
         return JobCreated(job_id=await queue_views(request, key, views), status="queued")
+
+    @api.post(
+        "/v1/models/{model_id}/better-shape",
+        status_code=202,
+        tags=["Jobs"],
+        responses=api_errors(403, 404, 422, 429),
+    )
+    async def improve_model(request: Request, model_id: str, key: Owner) -> JobCreated:
+        """Re-run an existing one-photo model with the slower hybrid shape step. The result is a new model;
+        the original is unchanged."""
+        require_model(request, model_id, key)
+        if improver is None:
+            raise Failure("BETTER_SHAPE_UNAVAILABLE", "Better shape needs Hunyuan3D-2mini on the server's Mac.", 422)
+        store = storage(request)
+        info = store.original_info(model_id)
+        photo = store.photo_path(model_id)
+        if info.photo_camera is None or info.hybrid or info.multiview or not photo.is_file():
+            raise Failure("INVALID_REQUEST", "Only quick one-photo models made from a photo can be improved.", 422)
+        queue = jobs(request)
+        if len(queue.active) >= settings.queue_limit:
+            raise Failure("QUEUE_FULL", "The generation queue is full.", 429)
+        job_id = secrets.token_hex(16)
+        folder = store.work / job_id
+        folder.mkdir(mode=0o700)
+        try:
+            shutil.copy(store.path(model_id), folder / "base.glb")
+            shutil.copy(photo, folder / "photo.png")
+            (folder / "info.json").write_text(info.model_dump_json())
+            store.new_job(job_id, key)
+            queue.enqueue(job_id, key, (improver,), False)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        event("improve_queued", job_id=job_id)
+        return JobCreated(job_id=job_id, status="queued")
 
     importer = Provider("import", "Imported 3D file", "", "import", True)
 

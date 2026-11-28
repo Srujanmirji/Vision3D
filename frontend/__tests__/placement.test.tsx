@@ -14,7 +14,7 @@ import {
   setFrontFromView,
 } from "@/lib/placement";
 
-const api = vi.hoisted(() => ({ savePlacement: vi.fn() }));
+const api = vi.hoisted(() => ({ savePlacement: vi.fn(), improveModel: vi.fn() }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   ...api,
@@ -37,7 +37,11 @@ const model: ModelAsset = {
   measured_dimensions_m: null,
 };
 
-function panel(overrides: Partial<ModelAsset> = {}, readAzimuth = () => 0 as number | null) {
+function panel(
+  overrides: Partial<ModelAsset> = {},
+  readAzimuth = () => 0 as number | null,
+  onImproveJob?: (jobId: string) => void,
+) {
   const onModelChange = vi.fn();
   const onMatchPhotoChange = vi.fn();
   render(
@@ -51,6 +55,7 @@ function panel(overrides: Partial<ModelAsset> = {}, readAzimuth = () => 0 as num
       readAzimuth={readAzimuth}
       showDimensions={false}
       onShowDimensionsChange={vi.fn()}
+      onImproveJob={onImproveJob}
     />
   );
   return { onModelChange, onMatchPhotoChange };
@@ -135,6 +140,20 @@ describe("compare with your photo", () => {
     expect(body).toMatchObject({ stretch: false, unit: "cm" });
     expect(body.rotation[1]).toBeCloseTo(-Math.SQRT1_2);
     expect(screen.getByRole("status")).toHaveTextContent(/GLB download and AR link/);
+  });
+
+  it("offers Improve shape for quick models only, and starts the job", async () => {
+    api.improveModel.mockResolvedValue({ job_id: "improve1", status: "queued" });
+    const onImproveJob = vi.fn();
+    panel({}, undefined, onImproveJob);
+    fireEvent.click(screen.getByRole("button", { name: "Improve shape" }));
+    await waitFor(() => expect(onImproveJob).toHaveBeenCalledWith("improve1"));
+    expect(api.improveModel).toHaveBeenCalledWith("m1");
+  });
+
+  it("hides Improve shape when the model already has the better shape", () => {
+    panel({ hybrid: { registration_error: 0.01, texture: { observed_fraction: 0.3, delta_e_before: 1, delta_e_after: 1 } } }, undefined, vi.fn());
+    expect(screen.queryByRole("button", { name: "Improve shape" })).not.toBeInTheDocument();
   });
 
   it("says when the shape came from the hybrid step", () => {

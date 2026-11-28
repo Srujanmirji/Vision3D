@@ -131,7 +131,7 @@ LOCAL_SF3D_HOME=~/vision3d-sf3d
 
 ## Optional hybrid shape (Hunyuan3D-2mini)
 
-Off unless `LOCAL_HUNYUAN_HOME` is set. After SF3D, the job runs Hunyuan3D-2mini's shape generation, aligns that shape to the posed SF3D model, and colours it from the photo and SF3D. If the two shapes disagree (registration error above 3.5% of the model's size), Hunyuan fails or runs out of time, the SF3D model is kept.
+Off unless `LOCAL_HUNYUAN_HOME` is set, and then only for photo jobs where the owner turns on "Better shape (slower)" (`better_shape=true`). After SF3D, the job runs Hunyuan3D-2mini's shape generation, aligns that shape to the posed SF3D model, and colours it from the photo and SF3D. If the two shapes disagree (registration error above 3.5% of the model's size), Hunyuan fails or runs out of time, the SF3D model is kept.
 
 - **Licence:** [Tencent Hunyuan Community License](https://github.com/Tencent-Hunyuan/Hunyuan3D-2/blob/main/LICENSE). It does not apply in the EU, UK or South Korea; the owner must confirm the deployment's users are outside those regions. The setup script refuses to run without `VISION3D_ACCEPT_HUNYUAN_LICENSE=1`.
 - **Cost:** about 35 s load plus 55 s shape on an Apple M5 (Metal, half precision), plus 20–45 s to align and texture. SF3D is unloaded first so only one model is in memory; the next photo job reloads it. Default time limits rise to 480 s per attempt and 600 s per job when it is enabled. Not measured on the 8 GB M1 Air.

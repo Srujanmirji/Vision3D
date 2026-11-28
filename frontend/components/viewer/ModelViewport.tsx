@@ -42,6 +42,7 @@ import {
 } from "@/components/ui";
 import { friendlyError } from "@/lib/errorCopy";
 import { ElapsedTime } from "./ElapsedTime";
+import { expectedDuration } from "@/lib/notify";
 import { InteractiveModelCanvas } from "./InteractiveModelCanvas";
 import { SourceFidelityPanel } from "./SourceFidelityPanel";
 import { servedGlbUrl } from "@/lib/placement";
@@ -85,6 +86,8 @@ interface ModelViewportProps {
   onCancelJob: () => void;
   onTriggerUpload: () => void;
   onModelChange?: (model: ModelAsset) => void;
+  /** Offered when the server has the hybrid shape step: starts an "Improve shape" job. */
+  onImproveJob?: (jobId: string) => void;
 }
 
 const RENDER_MODES: readonly { id: RenderMode; label: string }[] = [
@@ -113,6 +116,7 @@ export function ModelViewport({
   onCancelJob,
   onTriggerUpload,
   onModelChange,
+  onImproveJob,
 }: ModelViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -559,6 +563,10 @@ export function ModelViewport({
               key={jobStatus?.job_id ?? "pending"}
               since={jobStatus?.created_at}
             />
+            <p className="mt-1 text-[11px] text-ink-muted">
+              {expectedDuration(jobStatus?.provider, jobStatus?.stage)}. You can switch tabs; this tab shows when
+              it is ready.
+            </p>
             {jobStatus?.job_id &&
             (jobStatus.status === "queued" ||
               jobStatus.status === "processing") ? (
@@ -826,6 +834,7 @@ export function ModelViewport({
           onOverlayOpacityChange={setOverlayOpacity}
           onModelChange={onModelChange}
           readAzimuth={() => azimuthReader.current()}
+          onImproveJob={onImproveJob}
           showDimensions={showDimensions}
           onShowDimensionsChange={setShowDimensions}
         />
