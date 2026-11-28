@@ -7,6 +7,7 @@ import {
   ModelViewport,
   type WorkspaceStage,
 } from "@/components/viewer/ModelViewport";
+import { ScanImportPanel } from "@/components/upload/ScanImportPanel";
 import { ImageInputPanel } from "@/components/upload/ImageInputPanel";
 import { ForegroundDialog } from "@/components/upload/ForegroundDialog";
 import {
@@ -397,8 +398,10 @@ export function CreateWorkspace() {
             retryLabel={retryLabel}
             onCancelJob={() => void handleCancelJob()}
             onTriggerUpload={() => fileInputRef.current?.click()}
+            onModelChange={setActiveModel}
           />
 
+          <div className="flex flex-col gap-4">
           <ImageInputPanel
             uploadedImage={uploadedImage}
             onImageValidated={handleImageValidated}
@@ -433,6 +436,13 @@ export function CreateWorkspace() {
             onGenerate={() => void handleGenerate()}
             fileInputRef={fileInputRef}
           />
+          <ScanImportPanel
+            scanAvailable={Boolean(health?.scan_mode)}
+            photoRange={health?.scan_photo_range ?? [20, 120]}
+            disabled={stage === "processing" || !backendOnline}
+            onJob={handlePhoneJob}
+          />
+          </div>
         </div>
       </div>
 

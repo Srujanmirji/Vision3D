@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import Settings
+from .fidelity import PhotoCamera
 from .schemas import Job, MeshInfo, Model
 
 CAPTURE_TTL = 600  # seconds a phone-capture QR stays usable
@@ -55,6 +56,9 @@ class Storage:
                 hash TEXT PRIMARY KEY, model_id TEXT NOT NULL REFERENCES models(id) ON DELETE CASCADE,
                 expires REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS placements (
+                model_id TEXT PRIMARY KEY REFERENCES models(id) ON DELETE CASCADE, data TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS captures (
                 hash TEXT PRIMARY KEY, owner TEXT NOT NULL, expires REAL NOT NULL, job_id TEXT
             );
@@ -84,9 +88,9 @@ class Storage:
         if self.work.exists():
             shutil.rmtree(self.work)
         self.work.mkdir(mode=0o700)
-        known = {f"{row['id']}.glb" for row in self.db.execute("SELECT id FROM models")}
-        for file in self.models.glob("*.glb"):
-            if file.name not in known:
+        known = {row["id"] for row in self.db.execute("SELECT id FROM models")}
+        for file in self.models.iterdir():
+            if file.name.split(".")[0] not in known:
                 file.unlink()
 
     def prune(self, now: float | None = None) -> None:
@@ -102,7 +106,7 @@ class Storage:
             self.db.execute("DELETE FROM shares WHERE expires <= ?", (now,))
             self.db.execute("DELETE FROM captures WHERE expires <= ?", (now - CAPTURE_GRACE,))
         for row in models:
-            self.path(row["id"]).unlink(missing_ok=True)
+            self.remove_files(row["id"])
 
     def close(self) -> None:
         self.db.close()
@@ -178,10 +182,29 @@ class Storage:
     def path(self, key: str) -> Path:
         return self.models / f"{key}.glb"
 
-    def publish(self, job: str, owner: str, provider: str, info: MeshInfo, file: Path) -> None:
+    def placed_path(self, key: str) -> Path:
+        return self.models / f"{key}.placed.glb"
+
+    def photo_path(self, key: str) -> Path:
+        return self.models / f"{key}.photo.png"
+
+    def served_path(self, key: str) -> Path:
+        """The GLB every viewer receives: the saved placement if there is one, else the original."""
+        placed = self.placed_path(key)
+        return placed if placed.is_file() else self.path(key)
+
+    def remove_files(self, key: str) -> None:
+        for path in (self.path(key), self.placed_path(key), self.photo_path(key)):
+            path.unlink(missing_ok=True)
+
+    def publish(
+        self, job: str, owner: str, provider: str, info: MeshInfo, file: Path, photo: Path | None = None
+    ) -> None:
         model = secrets.token_hex(16)
         dest = self.path(model)
         file.replace(dest)
+        if photo is not None and photo.is_file():
+            photo.replace(self.photo_path(model))
         try:
             with self.db:
                 now = time.time()
@@ -197,12 +220,37 @@ class Storage:
                 if result.rowcount != 1:
                     raise RuntimeError("Job is no longer active")
         except BaseException:
-            dest.unlink(missing_ok=True)
+            self.remove_files(model)
             raise
 
+    def original_info(self, key: str) -> MeshInfo:
+        row = self.db.execute("SELECT info FROM models WHERE id=?", (key,)).fetchone()
+        return MeshInfo.model_validate_json(row["info"])
+
+    def save_placement(self, key: str, data: dict[str, Any]) -> None:
+        with self.db:
+            if data["placement"] is None:
+                self.db.execute("DELETE FROM placements WHERE model_id=?", (key,))
+            else:
+                self.db.execute(
+                    "INSERT INTO placements VALUES(?,?) ON CONFLICT(model_id) DO UPDATE SET data=excluded.data",
+                    (key, json.dumps(data)),
+                )
+
     def read_model(self, row: sqlite3.Row) -> Model:
+        info = json.loads(row["info"])
+        saved = self.db.execute("SELECT data FROM placements WHERE model_id=?", (row["id"],)).fetchone()
+        extra: dict[str, Any] = {}
+        if saved:
+            placed = json.loads(saved["data"])
+            extra = {"placement": placed["placement"], "measured_dimensions_m": placed["measured_dimensions_m"]}
+            if placed["photo_camera"]:
+                info["photo_camera"] = PhotoCamera.model_validate(placed["photo_camera"])
+        has_photo = self.photo_path(row["id"]).is_file()
         return Model(
-            **json.loads(row["info"]),
+            **info,
+            **extra,
+            photo_url=f"{self.config.base}/v1/models/{row['id']}/photo" if has_photo else None,
             id=row["id"],
             name=row["name"],
             provider=row["provider"],
@@ -227,7 +275,7 @@ class Storage:
         with self.db:
             result = self.db.execute("DELETE FROM models WHERE id=? AND owner=?", (key, owner))
         if result.rowcount == 1:
-            self.path(key).unlink(missing_ok=True)
+            self.remove_files(key)
             return True
         return False
 

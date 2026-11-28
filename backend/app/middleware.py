@@ -9,16 +9,18 @@ from .schemas import Error, ErrorResponse
 class UploadBodyLimit:
     """Bound the multipart envelope before the parser can spool oversized uploads."""
 
-    def __init__(self, app: ASGIApp, limit: int) -> None:
+    def __init__(self, app: ASGIApp, limit: int, path_limits: dict[str, int] | None = None) -> None:
         self.app = app
         self.limit = limit
+        self.path_limits = path_limits or {}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["method"] != "POST":
             await self.app(scope, receive, send)
             return
+        limit = self.path_limits.get(scope["path"], self.limit)
         length = Headers(scope=scope).get("content-length", "")
-        if length.isascii() and length.isdecimal() and (len(length) > 20 or int(length) > self.limit):
+        if length.isascii() and length.isdecimal() and (len(length) > 20 or int(length) > limit):
             error = Error(code="INVALID_IMAGE", message="The upload exceeds the size limit.")
             response = JSONResponse(
                 ErrorResponse(error=error).model_dump(),
@@ -34,7 +36,7 @@ class UploadBodyLimit:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.limit:
+                if received > limit:
                     raise HTTPException(status_code=413)
             return message
 

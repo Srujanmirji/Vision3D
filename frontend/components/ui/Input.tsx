@@ -33,7 +33,7 @@ export function TextInput({
         id={inputId}
         aria-invalid={error ? true : undefined}
         aria-describedby={[hintId, errorId].filter(Boolean).join(" ") || undefined}
-        className={`w-full min-h-[42px] rounded-[10px] border bg-obsidian/70 px-3 py-2 text-sm text-ink-primary placeholder:text-ink-muted transition-colors hover:border-border-strong disabled:opacity-45 ${
+        className={`w-full min-h-[44px] rounded-[10px] border bg-obsidian/70 px-3 py-2 text-sm text-ink-primary placeholder:text-ink-muted transition-colors hover:border-border-strong disabled:opacity-45 ${
           error ? "border-copper" : "border-border-subtle"
         } ${className}`}
         {...rest}

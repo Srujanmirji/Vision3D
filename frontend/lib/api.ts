@@ -23,6 +23,7 @@ export type ApiErrorCode =
   | "EXPIRED"
   | "CAPTURE_USED"
   | "CAPTURE_UNAVAILABLE"
+  | "SCAN_MODE_UNAVAILABLE"
   | "NETWORK_ERROR"
   | "UNKNOWN_ERROR";
 
@@ -75,6 +76,9 @@ export interface HealthResponse {
   /** False when generation runs only on the server's own machine; consent is then not needed. */
   external_processing?: boolean;
   foreground_preview?: boolean;
+  /** Object Capture is installed on the server's Mac: many photos of one object, measured geometry. */
+  scan_mode?: boolean;
+  scan_photo_range?: [number, number];
   /** Round-object mode is available (needs local processing on the server). */
   round_mode?: boolean;
   /** Box mode is available (needs local processing on the server). */
@@ -118,6 +122,40 @@ export interface ModelAsset {
   byte_size?: number | null;
   created_at: string;
   is_sample?: boolean;
+  /** Where the source photo was taken from, in the served model's coordinates (SF3D models only). */
+  photo_camera?: PhotoCamera | null;
+  fidelity?: Fidelity | null;
+  placement?: Placement;
+  /** Set only after the owner enters a real measurement: width, height, depth in metres. */
+  measured_dimensions_m?: [number, number, number] | null;
+  photo_url?: string | null;
+}
+
+export type Vec3 = [number, number, number];
+
+export interface PhotoCamera {
+  position: Vec3;
+  target: Vec3;
+  up: Vec3;
+  fov_deg: number;
+}
+
+export interface Fidelity {
+  silhouette_iou: number;
+  width_ratio: number;
+  height_ratio: number;
+  depth_to_width: number;
+  flags: string[];
+  advice: string[];
+}
+
+export type MeasuredAxis = "width" | "height" | "depth";
+
+export interface Placement {
+  /** Unit quaternion x, y, z, w. */
+  rotation: [number, number, number, number];
+  on_floor: boolean;
+  measurement: { axis: MeasuredAxis; meters: number } | null;
 }
 
 export interface ModelListResponse {
@@ -296,6 +334,7 @@ function timedSignal(caller: AbortSignal | undefined | null, ms: number) {
 const REQUEST_TIMEOUT_MS = 30_000;
 /** Uploads include the photo body, which can take much longer on a phone connection. */
 const UPLOAD_TIMEOUT_MS = 120_000;
+const SCAN_UPLOAD_TIMEOUT_MS = 600_000; // dozens of photos over a home connection
 
 async function request<T>(
   path: string, init: RequestInit, consume: (response: Response) => Promise<T>,
@@ -406,6 +445,20 @@ export async function createJob(
   }, UPLOAD_TIMEOUT_MS);
 }
 
+/** Scan mode: overlapping photos of one object from all around, reconstructed on the server's Mac. */
+export async function createScanJob(files: File[], signal?: AbortSignal): Promise<JobCreatedResponse> {
+  const formData = new FormData();
+  for (const file of files) formData.append("images", await shrinkForUpload(file));
+  return requestJson<JobCreatedResponse>("/v1/scans", { method: "POST", body: formData, signal }, SCAN_UPLOAD_TIMEOUT_MS);
+}
+
+/** Use an existing exact model (binary glTF) instead of reconstructing one. */
+export async function importModel(file: File, signal?: AbortSignal): Promise<JobCreatedResponse> {
+  const formData = new FormData();
+  formData.append("model", file);
+  return requestJson<JobCreatedResponse>("/v1/models/import", { method: "POST", body: formData, signal }, UPLOAD_TIMEOUT_MS);
+}
+
 export async function getJobStatus(
   jobId: string,
   signal?: AbortSignal
@@ -432,6 +485,26 @@ export async function getModel(modelId: string, signal?: AbortSignal): Promise<M
     signal,
   });
   return proxyPrivateAsset(model);
+}
+
+export async function savePlacement(
+  modelId: string, placement: Placement, signal?: AbortSignal,
+): Promise<ModelAsset> {
+  const model = await requestJson<ModelAsset>(`/v1/models/${encodeURIComponent(modelId)}/placement`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(placement),
+    signal,
+  });
+  return proxyPrivateAsset(model);
+}
+
+/** The framed cutout the model was generated from, as an object URL the caller must revoke. */
+export async function fetchModelPhoto(modelId: string, signal?: AbortSignal): Promise<string> {
+  const blob = await request(
+    `/v1/models/${encodeURIComponent(modelId)}/photo`, { signal }, (response) => response.blob(),
+  );
+  return URL.createObjectURL(blob);
 }
 
 export async function listModels(signal?: AbortSignal): Promise<ModelAsset[]> {

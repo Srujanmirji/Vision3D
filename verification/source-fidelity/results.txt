@@ -1,0 +1,3 @@
+shoe {"single-shoe.glb": {"chamfer_mean_pct": 1.14, "reference_coverage_p90_pct": 2.26}, "baked_mesh_f1196787.obj": {"chamfer_mean_pct": 0.4, "reference_coverage_p90_pct": 0.65}}
+electronics {"single-electronics.glb": {"chamfer_mean_pct": 1.63, "reference_coverage_p90_pct": 3.22}, "baked_mesh_2fca6483.obj": {"chamfer_mean_pct": 0.39, "reference_coverage_p90_pct": 0.61}}
+chair {"single-chair.glb": {"chamfer_mean_pct": 1.97, "reference_coverage_p90_pct": 5.11}, "baked_mesh_1a57cb61.obj": {"chamfer_mean_pct": 0.62, "reference_coverage_p90_pct": 1.18}}

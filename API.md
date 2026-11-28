@@ -38,6 +38,14 @@ Uploads accept `remove_background` where supported and require `allow_external_p
 
 The server retries transient transport failures once within the same deadline and can switch to an explicitly enabled fallback. A new user retry is a new upload because source images are removed after terminal completion. Backend job stages reflect local work and provider-reported queue/running events. The upload limit applies to decoded JPEG, PNG and WebP inputs, and an independent request-body bound covers multipart overhead. Model metadata includes the publication provider, triangle and vertex counts, extents in model units, byte size and appearance. Shared metadata also includes appearance. Readiness checks configuration and local storage, without promising upstream capacity.
 
+## Source fidelity, placement, scan and import
+
+- `GET /v1/models/{id}` adds `photo_camera` (position, target, up, `fov_deg` in served coordinates, SF3D only), `fidelity` (`silhouette_iou`, `width_ratio`, `height_ratio`, `depth_to_width`, `flags`, `advice`), `placement`, `measured_dimensions_m` (only after a real measurement) and `photo_url`.
+- `GET /v1/models/{id}/photo` returns the framed PNG cutout the model was generated from. Owner only.
+- `PUT /v1/models/{id}/placement` accepts `{rotation: [x,y,z,w], on_floor, measurement: {axis: width|height|depth, meters} | null}`. Rotation must be a unit quaternion and `meters` must be in (0.001, 50]. An empty body resets. Every GLB route then serves the placed file.
+- `POST /v1/scans` takes 20–120 `images` (each within the photo limit, 200 MB in total) and returns `202 {job_id}`. Without Object Capture installed it returns `SCAN_MODE_UNAVAILABLE` (422). `/health` reports `scan_mode` and `scan_photo_range`.
+- `POST /v1/models/import` takes one `model` binary glTF. It is validated like generated output, with at most 100,000 triangles and the model byte limit, and returns `202 {job_id}`.
+
 ## Phone capture
 
 A desktop session can start a phone-capture link and show it as a QR code. The phone opens `/capture/{token}` and sends one photo without any session cookie.

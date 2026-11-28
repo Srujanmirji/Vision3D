@@ -16,7 +16,7 @@ from .lathe import build_round_object
 from .mesh import finish_mesh
 from .schemas import Failure
 
-Kind = Literal["triposr", "hunyuan", "local", "sf3d", "round", "box"]
+Kind = Literal["triposr", "hunyuan", "local", "sf3d", "round", "box", "scan", "import"]
 LOCAL_SCRIPTS = Path(__file__).resolve().parents[1] / "local_triposr"
 SF3D_SCRIPT = Path(__file__).resolve().parents[1] / "local_sf3d" / "infer.py"
 LOCAL_MESH_RESOLUTION = 256  # 384 is smoother but exceeds the 100k-triangle phone budget

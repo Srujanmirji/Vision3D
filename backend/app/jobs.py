@@ -10,8 +10,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
+from PIL import Image
+
 from .config import Settings
-from .mesh import MAX_TRIANGLES, finish_mesh
+from .fidelity import SF3D_CAMERA, compare
+from .mesh import MAX_TRIANGLES, finish_mesh, load_mesh
 from .providers import (
     LOCAL_MESH_RESOLUTION,
     LOCAL_SCRIPTS,
@@ -21,6 +24,7 @@ from .providers import (
     local_env,
     sf3d_env,
 )
+from .scan import SCAN_DETAIL, scan_to_glb
 from .schemas import Failure, InferenceHealth, MeshInfo
 from .storage import Storage
 
@@ -71,14 +75,16 @@ async def stderr_tail(stream: asyncio.StreamReader) -> bytes:
     return tail
 
 
-async def run_step(args: list[str], env: dict[str, str]) -> None:
-    """One short local step (background removal); killed if the job is cancelled or times out."""
+async def run_step(
+    args: list[str], env: dict[str, str], failure: str = "Local background removal failed."
+) -> None:
+    """One local step (background removal, a scan); killed if the job is cancelled or times out."""
     process = await asyncio.create_subprocess_exec(
         *args, env=env, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
     )
     try:
         if await process.wait() != 0:
-            raise Failure("PROVIDER_UNAVAILABLE", "Local background removal failed.", 503)
+            raise Failure("PROVIDER_UNAVAILABLE", failure, 503)
     finally:
         if process.returncode is None:
             process.kill()
@@ -211,10 +217,63 @@ async def sf3d_runner(
     stage("provider_running")
     raw = folder / "raw.glb"
     command = (str(home / "venv" / "bin" / "python"), str(SF3D_SCRIPT), "--serve")
-    request = {"input": str(folder.parent / "input.png"), "output": str(raw), "remove": remove}
+    photo = folder / "photo.png"
+    request = {
+        "input": str(folder.parent / "input.png"), "output": str(raw), "remove": remove, "photo": str(photo)
+    }
     await WARM.reconstruct(command, sf3d_env(home), request)
     stage("validating")
-    return await asyncio.to_thread(finish_mesh, raw, folder / "model.glb", config.max_model, False)
+    info = await asyncio.to_thread(finish_mesh, raw, folder / "model.glb", config.max_model, False)
+    return await asyncio.to_thread(compare_with_photo, info, folder / "model.glb", photo)
+
+
+def compare_with_photo(info: MeshInfo, model: Path, photo: Path) -> MeshInfo:
+    """Attach the photo camera and comparison when SF3D saw a framed cutout; otherwise drop the photo."""
+    try:
+        with Image.open(photo) as image:
+            framed = image.width == image.height and image.mode == "RGBA"
+            alpha = image.getchannel("A") if framed else None
+        if alpha is None or alpha.getextrema()[0] == 255:
+            raise ValueError("SF3D did not receive a framed cutout")
+        fidelity = compare(load_mesh(model), alpha)
+    except (OSError, ValueError) as exc:
+        event("photo_comparison_skipped", reason=type(exc).__name__)
+        photo.unlink(missing_ok=True)
+        return info
+    return info.model_copy(update={"photo_camera": SF3D_CAMERA, "fidelity": fidelity})
+
+
+async def scan_runner(
+    provider: Provider,
+    folder: Path,
+    remove: bool,
+    config: Settings,
+    stage: Callable[[str], None],
+) -> MeshInfo:
+    """Object Capture from the job's photo set. Its binary path is the provider's `space`.
+
+    Object Capture fails with processError when a warm SF3D or TripoSR process holds several GB on a 16 GB
+    Mac, so the warm model is released first; the next photo job reloads it."""
+    stage("provider_running")
+    await WARM.stop()
+    output = folder / "scan"
+    output.mkdir()
+    env = {k: v for k, v in os.environ.items() if k != "HF_TOKEN"}
+    await run_step(
+        [provider.space, str(folder.parent / "photos"), str(output), SCAN_DETAIL],
+        env,
+        "The scan failed. Use more overlapping photos of a textured object; plain single-colour surfaces cannot be scanned.",
+    )
+    stage("validating")
+    await asyncio.to_thread(scan_to_glb, output, folder / "raw.glb")
+    return await asyncio.to_thread(finish_mesh, folder / "raw.glb", folder / "model.glb", config.max_model, False)
+
+
+def import_model(source: Path, target: Path, limit: int) -> MeshInfo:
+    """An existing exact model: validate it like generated output, within the phone triangle budget."""
+    if len(load_mesh(source).faces) > MAX_TRIANGLES:
+        raise Failure("INVALID_MODEL", f"Simplify the model to {MAX_TRIANGLES:,} triangles or fewer before importing.")
+    return finish_mesh(source, target, limit, True)
 
 
 async def subprocess_runner(
@@ -228,6 +287,11 @@ async def subprocess_runner(
         return await local_runner(provider, folder, remove, config, stage)
     if provider.kind == "sf3d":
         return await sf3d_runner(provider, folder, remove, config, stage)
+    if provider.kind == "scan":
+        return await scan_runner(provider, folder, remove, config, stage)
+    if provider.kind == "import":
+        stage("validating")
+        return await asyncio.to_thread(import_model, folder.parent / "upload.glb", folder / "model.glb", config.max_model)
     env = dict(os.environ)
     env.pop("HF_TOKEN", None)
     if provider.use_token and config.hf_token:
@@ -337,7 +401,7 @@ class Jobs:
         return state
 
     def enqueue(self, key: str, owner: str, providers: tuple[Provider, ...], remove: bool) -> None:
-        if providers[0].kind not in ("round", "box"):
+        if providers[0].kind not in ("round", "box", "scan", "import"):
             self.ai_jobs.add(key)
         task = asyncio.create_task(self.run(key, owner, providers, remove))
         self.active[key] = task
@@ -393,7 +457,7 @@ class Jobs:
                 try:
                     async with asyncio.timeout(self.config.attempt_timeout):
                         info = await self.runner(provider, inside, remove, self.config, stage)
-                    self.store.publish(key, owner, provider.id, info, inside / "model.glb")
+                    self.store.publish(key, owner, provider.id, info, inside / "model.glb", inside / "photo.png")
                     if key in self.ai_jobs:
                         self.last_ai_success = provider
                         self.last_ai_failed = False

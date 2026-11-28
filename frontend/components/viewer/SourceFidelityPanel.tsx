@@ -1,0 +1,294 @@
+"use client";
+
+import { useId, useState } from "react";
+import { Camera, RotateCcw, Ruler } from "lucide-react";
+import { AlertBanner, Button, Checkbox, Select, TextInput } from "@/components/ui";
+import {
+  formatUserError,
+  savePlacement,
+  type MeasuredAxis,
+  type ModelAsset,
+  type Placement,
+} from "@/lib/api";
+import {
+  IDENTITY_PLACEMENT,
+  axisAngle,
+  formatCentimetres,
+  multiply,
+  photoCameraRolled,
+  setFrontFromView,
+  type Quaternion,
+} from "@/lib/placement";
+
+export interface SourceFidelityPanelProps {
+  model: ModelAsset;
+  matchPhoto: boolean;
+  overlayOpacity: number;
+  photoError?: string | null;
+  onMatchPhotoChange: (on: boolean) => void;
+  onOverlayOpacityChange: (opacity: number) => void;
+  onModelChange: (model: ModelAsset) => void;
+  readAzimuth: () => number | null;
+}
+
+const AXIS_OPTIONS = [
+  { value: "height", label: "Height" },
+  { value: "width", label: "Width" },
+  { value: "depth", label: "Depth" },
+];
+
+const TURNS: readonly { label: string; axis: [number, number, number]; degrees: number }[] = [
+  { label: "Tip forward", axis: [1, 0, 0], degrees: 90 },
+  { label: "Tip back", axis: [1, 0, 0], degrees: -90 },
+  { label: "Roll left", axis: [0, 0, 1], degrees: 90 },
+  { label: "Roll right", axis: [0, 0, 1], degrees: -90 },
+];
+
+const MAX_CENTIMETRES = 5000;
+
+export function SourceFidelityPanel({
+  model,
+  matchPhoto,
+  overlayOpacity,
+  photoError,
+  onMatchPhotoChange,
+  onOverlayOpacityChange,
+  onModelChange,
+  readAzimuth,
+}: SourceFidelityPanelProps) {
+  const opacityId = useId();
+  const saved = model.placement ?? IDENTITY_PLACEMENT;
+  const [rotation, setRotation] = useState<Quaternion>(saved.rotation);
+  const [onFloor, setOnFloor] = useState(saved.on_floor);
+  const [axis, setAxis] = useState<MeasuredAxis>(saved.measurement?.axis ?? "height");
+  const [centimetres, setCentimetres] = useState(
+    saved.measurement ? String(Math.round(saved.measurement.meters * 1000) / 10) : ""
+  );
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<{ tone: "error" | "info"; text: string } | null>(null);
+
+  const canMatch = Boolean(model.photo_camera && model.photo_url);
+  const fidelity = model.fidelity;
+  const parsed = centimetres.trim() === "" ? null : Number(centimetres);
+  const sizeError =
+    parsed !== null && !(Number.isFinite(parsed) && parsed >= 0.2 && parsed <= MAX_CENTIMETRES)
+      ? "Enter a size between 0.2 and 5000 cm."
+      : null;
+  const turned = rotation.some((part, index) => part !== saved.rotation[index]);
+
+  if (model.is_sample) return null;
+
+  async function save(next: Placement) {
+    setSaving(true);
+    setStatus(null);
+    try {
+      const updated = await savePlacement(model.id, next);
+      onModelChange(updated);
+      setStatus({
+        tone: "info",
+        text: "Saved. The viewer, GLB download and AR link now use this placement.",
+      });
+    } catch (error) {
+      setStatus({ tone: "error", text: formatUserError(error).message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleSave() {
+    if (sizeError) return;
+    void save({
+      rotation,
+      on_floor: onFloor,
+      measurement: parsed === null ? null : { axis, meters: parsed / 100 },
+    });
+  }
+
+  function handleReset() {
+    setRotation(IDENTITY_PLACEMENT.rotation);
+    setOnFloor(false);
+    setCentimetres("");
+    void save(IDENTITY_PLACEMENT);
+  }
+
+  function handleSetFront() {
+    const azimuth = readAzimuth();
+    if (azimuth === null) {
+      setStatus({ tone: "error", text: "Switch to the Textured view, then try Set Front again." });
+      return;
+    }
+    setRotation((current) => setFrontFromView(current, azimuth));
+    setStatus({ tone: "info", text: "Front set from the current view. Save to apply it." });
+  }
+
+  return (
+    <section
+      aria-labelledby="source-fidelity-heading"
+      className="flex flex-col gap-5 border-t border-border-subtle/60 bg-obsidian/30 px-4 py-4 sm:px-5"
+    >
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 id="source-fidelity-heading" className="text-sm font-semibold text-ink-primary">
+            Compare with your photo
+          </h3>
+          <p className="text-[11px] text-ink-muted">
+            Hidden sides and unmeasured sizes are estimates.
+          </p>
+        </div>
+
+        {canMatch ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              size="lg"
+              variant={matchPhoto ? "primary" : "secondary"}
+              aria-pressed={matchPhoto}
+              onClick={() => onMatchPhotoChange(!matchPhoto)}
+            >
+              <Camera aria-hidden="true" className="size-4" />
+              Match Photo View
+            </Button>
+            {matchPhoto ? (
+              <div className="flex min-h-[44px] items-center gap-2">
+                <label htmlFor={opacityId} className="text-xs text-ink-secondary">
+                  Photo overlay
+                </label>
+                <input
+                  id={opacityId}
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={Math.round(overlayOpacity * 100)}
+                  onChange={(event) => onOverlayOpacityChange(Number(event.target.value) / 100)}
+                  className="h-11 w-32 accent-copper"
+                />
+                <span className="w-9 font-mono text-[11px] text-ink-muted">
+                  {Math.round(overlayOpacity * 100)}%
+                </span>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-xs text-ink-secondary">
+            Match Photo View needs the camera the model was made from. It is available for models
+            generated by Stable Fast 3D from a cut-out photo.
+          </p>
+        )}
+        {matchPhoto && model.photo_camera && photoCameraRolled(model.photo_camera) ? (
+          <p className="text-xs text-ink-secondary">
+            The saved roll tilts the photo camera, which this viewer cannot tilt. The overlay is close
+            but not exact.
+          </p>
+        ) : null}
+        {photoError ? <p className="text-xs text-red-300">{photoError}</p> : null}
+
+        {fidelity ? (
+          <div className="flex flex-col gap-2">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-[11px] text-ink-secondary sm:grid-cols-4">
+              <div>
+                <dt className="text-ink-muted">Outline overlap</dt>
+                <dd>{fidelity.silhouette_iou.toFixed(2)}</dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Width vs photo</dt>
+                <dd>{fidelity.width_ratio.toFixed(2)}×</dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Height vs photo</dt>
+                <dd>{fidelity.height_ratio.toFixed(2)}×</dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Depth ÷ width</dt>
+                <dd>{fidelity.depth_to_width.toFixed(2)}</dd>
+              </div>
+            </dl>
+            <p className="text-[11px] text-ink-muted">
+              Measured from the photo&apos;s own viewpoint. It cannot check sides the photo does not show.
+            </p>
+            {fidelity.advice.length ? (
+              <ul className="flex flex-col gap-1.5" aria-label="What would improve this model">
+                {fidelity.advice.map((line) => (
+                  <li key={line} className="border-l-2 border-copper/70 pl-3 text-xs text-ink-primary">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col gap-3">
+        <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+          Placement and real size
+        </h4>
+        <div className="flex flex-wrap gap-2">
+          <Button size="lg" onClick={handleSetFront} disabled={saving}>
+            Set Front from view
+          </Button>
+          {TURNS.map((turn) => (
+            <Button
+              key={turn.label}
+              size="lg"
+              variant="ghost"
+              disabled={saving}
+              onClick={() => setRotation((current) => multiply(axisAngle(turn.axis, turn.degrees), current))}
+            >
+              {turn.label}
+            </Button>
+          ))}
+        </div>
+        <Checkbox
+          label="Rest on the floor (for AR placement)"
+          checked={onFloor}
+          onCheckedChange={setOnFloor}
+          disabled={saving}
+          className="min-h-[44px] py-3"
+        />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[140px_minmax(0,1fr)]">
+          <Select
+            label="Measured side"
+            options={AXIS_OPTIONS}
+            value={axis}
+            onChange={(event) => setAxis(event.target.value as MeasuredAxis)}
+            disabled={saving}
+          />
+          <TextInput
+            label="Real size (cm)"
+            inputMode="decimal"
+            placeholder="Measure the object, e.g. 28"
+            value={centimetres}
+            onChange={(event) => setCentimetres(event.target.value)}
+            error={sizeError}
+            disabled={saving}
+          />
+        </div>
+        <p className="text-xs text-ink-secondary">
+          <Ruler aria-hidden="true" className="mr-1 inline size-3.5 align-[-2px]" />
+          {model.measured_dimensions_m
+            ? `From your measurement: ${model.measured_dimensions_m.map(formatCentimetres).join(" × ")} (width × height × depth).`
+            : "Not measured. Model units are estimates, so AR size will not match the real object."}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button size="lg" variant="primary" onClick={handleSave} loading={saving} disabled={Boolean(sizeError)}>
+            Save placement
+          </Button>
+          <Button size="lg" variant="ghost" onClick={handleReset} disabled={saving}>
+            <RotateCcw aria-hidden="true" className="size-4" />
+            Reset
+          </Button>
+          {turned ? <span className="self-center text-[11px] text-ink-muted">Unsaved turns apply on save.</span> : null}
+        </div>
+        {status ? (
+          <div role="status">
+            {status.tone === "error" ? (
+              <AlertBanner tone="error">{status.text}</AlertBanner>
+            ) : (
+              <p className="text-xs text-emerald-300">{status.text}</p>
+            )}
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}

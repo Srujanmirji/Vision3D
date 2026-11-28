@@ -44,12 +44,16 @@ def reconstruct(
     remove: bool,
     texture: int = TEXTURE_RESOLUTION,
     material_profile: str = "matte",
+    photo: str | None = None,
 ) -> float:
     start = time.perf_counter()
     with Image.open(source) as original:
         image = original.convert("RGBA")
     if remove:
         image = resize_foreground(remove_background(image, session), FOREGROUND_RATIO)
+    if photo:
+        # The exact framed input, so the backend can compare the result with what the model saw.
+        image.save(photo, format="PNG")
     with torch.no_grad():
         mesh, _ = model.run_image(image, bake_resolution=texture, remesh="none", vertex_count=-1)
     # SF3D leaves a few zero-area triangles, which the backend rejects; drop them as infer.py does.
@@ -79,7 +83,9 @@ def serve() -> None:
             material = job.get("material", "matte")
             if texture not in (1024, 2048) or material not in ("matte", "model"):
                 raise ValueError("Unsupported benchmark configuration")
-            seconds = reconstruct(model, session, job["input"], job["output"], job["remove"], texture, material)
+            seconds = reconstruct(
+                model, session, job["input"], job["output"], job["remove"], texture, material, job.get("photo")
+            )
             reply = {"ok": True, "seconds": seconds}
         except Exception as exc:  # noqa: BLE001 - report and keep serving
             reply = {"ok": False, "error": type(exc).__name__}

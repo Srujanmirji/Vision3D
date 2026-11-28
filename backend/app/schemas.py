@@ -2,6 +2,9 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from .fidelity import Fidelity, PhotoCamera
+from .placement import Placement
+
 Status = Literal["queued", "processing", "succeeded", "failed"]
 Appearance = Literal["baked_texture", "native_texture", "shape_only"]
 
@@ -47,6 +50,9 @@ class MeshInfo(BaseModel):
     bounds_extent: tuple[float, float, float]
     appearance: Appearance
     byte_size: int
+    # Known only for models made from one photo by a model with a fixed input camera (SF3D).
+    photo_camera: PhotoCamera | None = None
+    fidelity: Fidelity | None = None
 
 
 class Model(MeshInfo):
@@ -57,6 +63,10 @@ class Model(MeshInfo):
     usdz_url: None = None
     created_at: str
     is_sample: Literal[False] = False
+    placement: Placement = Placement()
+    # Only set once the owner enters a real measurement; otherwise sizes are model units, not metres.
+    measured_dimensions_m: tuple[float, float, float] | None = None
+    photo_url: str | None = None
 
 
 class ModelList(BaseModel):
@@ -107,6 +117,8 @@ class Health(BaseModel):
     round_mode: bool = False
     box_mode: bool = False
     foreground_preview: bool = False
+    scan_mode: bool = False
+    scan_photo_range: tuple[int, int] = (20, 120)
     provider_chain: list[Capability]
     inference: InferenceHealth
 

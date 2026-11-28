@@ -22,14 +22,14 @@ const MODES: Record<
     label: "Round — Silhouette lathe + photo wrap (bottle, can, jar)",
     shortTitle: "Round",
     badge: "Local · Axisymmetric",
-    hint: "Spins the upright silhouette into a smooth round mesh and wraps your front photo cleanly so curved labels stay sharp.",
+    hint: "Builds a generic round shape from the outline and wraps your front photo on it, so curved labels stay sharp. It assumes the object is perfectly round; the back is a colour blend, not your object.",
     bestFor: "Upright bottles, cans, mugs, and jars shot straight-on",
   },
   box: {
     label: "Box — Planar photo wrap (packaging, book, phone)",
     shortTitle: "Box",
     badge: "Local · Planar",
-    hint: "Places your photo onto a flat front face with edge-matched sides so printed text stays sharp. Depth is estimated.",
+    hint: "Builds a generic box and places your photo on its front face, so printed text stays sharp. Depth is estimated and the sides and back are colour fills, not your object.",
     bestFor: "Boxes, books, cartons, and flat rectangular items",
   },
 };

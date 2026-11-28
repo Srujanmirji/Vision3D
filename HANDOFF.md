@@ -1,5 +1,14 @@
 # Vision3D engineering handoff
 
+## Source fidelity — 28 November 2026
+
+- **Photo comparison:** SF3D models keep their framed cutout (`GET /v1/models/{id}/photo`), the photo camera, and a comparison with advice (`fidelity`). Match Photo View shows the model from the photo's camera with the photo overlaid.
+- **Placement:** `PUT /v1/models/{id}/placement` saves Set Front, upright turns, floor and one measured dimension. A placed GLB is written alongside the original. The viewer, download and AR share all serve it. `measured_dimensions_m` is set only from a real measurement.
+- **Scan mode** (`POST /v1/scans`, 20–120 photos) uses Apple Object Capture, built by `scripts/setup-local-scan.sh` and enabled with `LOCAL_SCAN_BINARY`. It releases the warm SF3D or TripoSR model first, because Object Capture fails when memory is short.
+- **Import:** `POST /v1/models/import` accepts an exact `.glb`.
+- **Results:** in front-view checks, every input matched its photo at 0.94–0.99. Visible failures are the bottle's reflection, the toy's missing parts, the headphones' hole and the armchair's hue. Scan was 3–4× closer to ground truth than one photo, but only on synthetic renders; real-object scanning and the M1 Air are untested. Details in [RECONSTRUCTION_QUALITY_REPORT.md](RECONSTRUCTION_QUALITY_REPORT.md).
+- **Not deployed.** The live site needs a backend restart with `LOCAL_SCAN_BINARY` set, after the owner approves.
+
 ## AR and release rehearsal — 28 November 2026
 
 - Recovered the public Vercel app after its Quick Tunnel returned Cloudflare 1033. The replacement connector and backend are supervised under the temporary macOS job `com.vision3d.demo-rehearsal`, with the runtime staged outside Downloads. The production alias was kept and the same frontend deployment source was rebuilt with the replacement upstream.

@@ -58,7 +58,7 @@ def document(path: Path, limit: int) -> dict[str, Any]:
         result: dict[str, Any] = data
         return result
     except (IndexError, KeyError, TypeError, ValueError, OSError, struct.error) as exc:
-        raise Failure("INVALID_MODEL", "Provider output is not a supported embedded GLB.") from exc
+        raise Failure("INVALID_MODEL", "The model is not a supported embedded GLB.") from exc
 
 
 def load_mesh(path: Path) -> trimesh.Trimesh:
@@ -76,7 +76,7 @@ def load_mesh(path: Path) -> trimesh.Trimesh:
             raise ValueError
         return mesh
     except (IndexError, KeyError, ValueError, TypeError, OverflowError, RuntimeError) as exc:
-        raise Failure("INVALID_MODEL", "Provider output does not contain valid triangles.") from exc
+        raise Failure("INVALID_MODEL", "The model does not contain valid triangles.") from exc
 
 
 def verify_embedded_textures(path: Path, data: dict[str, Any]) -> None:
