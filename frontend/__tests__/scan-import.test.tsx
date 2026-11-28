@@ -51,7 +51,8 @@ describe("scan and import", () => {
 });
 
 describe("four-photo input", () => {
-  it("builds from four photos once the front and one more side are chosen", async () => {
+  it("builds from four photos once the front and one more side are chosen, and removes a photo", async () => {
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:view"), revokeObjectURL: vi.fn() });
     api.createViewsJob.mockResolvedValue({ job_id: "views1", status: "queued" });
     const onJob = vi.fn();
     render(<FourViewPanel onJob={onJob} />);
@@ -61,9 +62,18 @@ describe("four-photo input", () => {
     expect(screen.getByText(/Add the front photo and at least one more side/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Build from 1 photo" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Front photo (required)"), { target: { files: [front] } });
+    expect(screen.getByRole("img", { name: "Front photo" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Build from 2 photos" }));
     await waitFor(() => expect(onJob).toHaveBeenCalledWith("views1"));
     expect(api.createViewsJob).toHaveBeenCalledWith({ back, front });
+  });
+
+  it("removes a chosen photo", () => {
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:view"), revokeObjectURL: vi.fn() });
+    render(<FourViewPanel onJob={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Left photo"), { target: { files: [new File(["j"], "l.jpg", { type: "image/jpeg" })] } });
+    fireEvent.click(screen.getByRole("button", { name: "Remove left photo" }));
+    expect(screen.queryByRole("img", { name: "Left photo" })).not.toBeInTheDocument();
   });
 
   it("switches between one and four photos", () => {

@@ -82,3 +82,30 @@ def test_views_endpoint_needs_the_install_front_and_one_more_side(tmp_path: Path
         assert accepted.status_code == 202, accepted.text
         assert terminal(client, accepted.json()["job_id"])["status"] == "succeeded"
     assert seen == {"kind": "views", "views": ["back.png", "front.png"]}
+
+
+def test_phone_link_sends_four_photos_to_the_desktop_session(tmp_path: Path) -> None:
+    async def runner(
+        provider: Provider, folder: Path, remove: bool, config: Settings, stage: Callable[[str], None]
+    ) -> MeshInfo:
+        colored_box(folder / "raw.glb")
+        return finish_mesh(folder / "raw.glb", folder / "model.glb", config.max_model, False)
+
+    home = tmp_path / "hunyuan"
+    (home / "venv" / "bin").mkdir(parents=True)
+    (home / "venv" / "bin" / "python").touch()
+    (home / "Hunyuan3D-2").mkdir()
+    origin = "https://vision.example.com"
+    config = Settings(data=tmp_path / "data", hunyuan_home=home, public_app=origin)
+    files = {view: (f"{view}.jpg", photo(), "image/jpeg") for view in ("front", "left", "back", "right")}
+    with TestClient(create_app(config, runner), base_url=origin) as client:
+        token = client.post("/v1/captures").json()["token"]
+        owner_cookies = dict(client.cookies)
+        client.cookies.clear()
+        sent = client.post(f"/v1/captures/{token}/views", files=files, headers={"Origin": origin})
+        assert sent.status_code == 202, sent.text
+        again = client.post(f"/v1/captures/{token}/views", files=files, headers={"Origin": origin})
+        assert again.status_code == 409
+        client.cookies.update(owner_cookies)
+        job = client.get(f"/v1/captures/{token}/job").json()["job_id"]
+        assert job and terminal(client, job)["status"] == "succeeded"

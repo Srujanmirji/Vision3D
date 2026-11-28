@@ -629,6 +629,17 @@ export async function createCapture(signal?: AbortSignal): Promise<CaptureSessio
   return requestJson<CaptureSession>("/v1/captures", { method: "POST", signal });
 }
 
+/** Phone: send front plus any of left, back and right for this link. Sends no session cookie. */
+export async function sendViewsCapture(token: string, views: FourViews, signal?: AbortSignal): Promise<CaptureInfo> {
+  const formData = new FormData();
+  for (const [view, file] of Object.entries(views)) {
+    if (file) formData.append(view, await shrinkForUpload(file));
+  }
+  return requestJson<CaptureInfo>(`/v1/captures/${encodeURIComponent(token)}/views`, {
+    method: "POST", body: formData, credentials: "omit", signal,
+  }, SCAN_UPLOAD_TIMEOUT_MS);
+}
+
 /** Desktop: the job ID once the phone has sent its photo, otherwise null. */
 export async function getCaptureJob(token: string, signal?: AbortSignal): Promise<string | null> {
   const result = await requestJson<{ job_id: string | null }>(
