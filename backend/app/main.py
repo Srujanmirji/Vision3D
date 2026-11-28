@@ -21,10 +21,14 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
 from .config import Settings
+from .fidelity import PhotoCamera
 from .images import MAX_MASK_BYTES, apply_reviewed_mask, foreground_preview, prepare_image
 from .jobs import Jobs, Runner, event, run_step, subprocess_runner
+from .mesh import document, load_mesh
 from .middleware import UploadBodyLimit
+from .placement import Placement, dimensions, matrix, move_camera, write_placed
 from .providers import COMMUNITY, HUNYUAN, SF3D_SCRIPT, Provider, sf3d_env
+from .scan import MAX_PHOTOS, MIN_PHOTOS, SCAN_EDGE
 from .schemas import (
     Capability,
     CaptureInfo,
@@ -49,8 +53,9 @@ from .storage import Storage, utc
 
 COOKIE = "vision3d_session"
 Mode = Literal["auto", "round", "box"]
-LOCAL_KINDS = ("sf3d", "local", "round", "box")  # providers that keep photos on this machine
+LOCAL_KINDS = ("sf3d", "local", "round", "box", "scan", "import")  # providers that keep photos on this machine
 GLB = "model/gltf-binary"
+SCAN_BODY_LIMIT = 200_000_000  # a full photo set; the browser shrinks each photo before upload
 DOWNLOAD: dict[int | str, dict[str, Any]] = {
     200: {"content": {GLB: {"schema": {"type": "string", "format": "binary"}}}},
     206: {
@@ -135,6 +140,11 @@ def create_app(
     rate = UploadRate(settings.uploads_per_minute)
     preview_gate = asyncio.Lock()
     foreground_supported = bool(providers and providers[0].kind == "sf3d")
+    scanner = (
+        Provider("scan-local", "Object Capture scan on this Mac", str(settings.scan_binary), "scan", True)
+        if settings.scan_binary
+        else None
+    )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -172,12 +182,14 @@ def create_app(
         description="Session-scoped photo reconstruction jobs, model storage and expiring read-only shares.",
     )
     allowed_origin = settings.public_app.rstrip("/") if settings.public_app else settings.local_origin
-    api.add_middleware(UploadBodyLimit, limit=settings.max_upload + 64 * 1024)
+    api.add_middleware(
+        UploadBodyLimit, limit=settings.max_upload + 64 * 1024, path_limits={"/v1/scans": SCAN_BODY_LIMIT}
+    )
     api.add_middleware(
         CORSMiddleware,
         allow_origins=[allowed_origin],
         allow_credentials=True,
-        allow_methods=["GET", "HEAD", "POST", "DELETE"],
+        allow_methods=["GET", "HEAD", "POST", "PUT", "DELETE"],
         allow_headers=["Content-Type", "Range"],
         expose_headers=["Content-Disposition", "Content-Range"],
     )
@@ -236,7 +248,7 @@ def create_app(
         ] = None,
     ) -> str:
         origin = request.headers.get("origin")
-        if request.method in {"POST", "DELETE"} and origin and origin != allowed_origin:
+        if request.method in {"POST", "PUT", "DELETE"} and origin and origin != allowed_origin:
             raise Failure("ORIGIN_FORBIDDEN", "This origin cannot modify Vision3D data.", 403)
         key, cookie = storage(request).owner(session)
         if cookie:
@@ -282,6 +294,8 @@ def create_app(
             round_mode="round" in shape_providers,
             box_mode="box" in shape_providers,
             foreground_preview=foreground_supported,
+            scan_mode=scanner is not None,
+            scan_photo_range=(MIN_PHOTOS, MAX_PHOTOS),
             provider_chain=capabilities,
             inference=jobs(request).inference_health(bool(providers)),
         )
@@ -434,6 +448,77 @@ def create_app(
         )
         return JobCreated(job_id=job_id, status="queued")
 
+    @api.post("/v1/scans", status_code=202, tags=["Jobs"], responses=api_errors(403, 413, 422, 429, 503))
+    async def submit_scan(
+        request: Request,
+        key: Owner,
+        images: Annotated[
+            list[UploadFile],
+            File(description=f"{MIN_PHOTOS}-{MAX_PHOTOS} overlapping photos of one object from all around."),
+        ],
+    ) -> JobCreated:
+        """Scan mode: reconstruct one object from many photos on this Mac. Photos never leave it."""
+        if scanner is None:
+            raise Failure("SCAN_MODE_UNAVAILABLE", "Scan mode needs Object Capture on the server's Mac.", 422)
+        if not MIN_PHOTOS <= len(images) <= MAX_PHOTOS:
+            raise Failure(
+                "INVALID_IMAGE", f"Upload between {MIN_PHOTOS} and {MAX_PHOTOS} photos of the same object.", 422
+            )
+        rate.check(upload_peer(request, settings.trusted_proxy_ips))
+        queue = jobs(request)
+        if len(queue.active) >= settings.queue_limit:
+            raise Failure("QUEUE_FULL", "The generation queue is full.", 429)
+        job_id = secrets.token_hex(16)
+        store = storage(request)
+        photos = store.work / job_id / "photos"
+        photos.mkdir(parents=True, mode=0o700)
+        try:
+            for index, image in enumerate(images):
+                raw = await read_photo(image)
+                await run_in_threadpool(prepare_image, raw, photos / f"{index:03d}.png", SCAN_EDGE)
+            if len(queue.active) >= settings.queue_limit:
+                raise Failure("QUEUE_FULL", "The generation queue is full.", 429)
+            store.new_job(job_id, key)
+            queue.enqueue(job_id, key, (scanner,), False)
+        except BaseException:
+            shutil.rmtree(photos.parent, ignore_errors=True)
+            raise
+        event("scan_queued", job_id=job_id, photos=str(len(images)))
+        return JobCreated(job_id=job_id, status="queued")
+
+    importer = Provider("import", "Imported 3D file", "", "import", True)
+
+    @api.post("/v1/models/import", status_code=202, tags=["Jobs"], responses=api_errors(403, 413, 422, 429))
+    async def submit_import(
+        request: Request,
+        key: Owner,
+        model: Annotated[UploadFile, File(description="An exact existing model as one binary glTF (.glb) file.")],
+    ) -> JobCreated:
+        """Use an existing exact model instead of reconstructing one. It is validated like generated output."""
+        rate.check(upload_peer(request, settings.trusted_proxy_ips))
+        queue = jobs(request)
+        if len(queue.active) >= settings.queue_limit:
+            raise Failure("QUEUE_FULL", "The generation queue is full.", 429)
+        raw = await model.read(settings.max_model + 1)
+        if len(raw) > settings.max_model:
+            raise Failure("INVALID_MODEL", "The model exceeds the size limit.", 413)
+        if raw[:4] != b"glTF":
+            raise Failure("INVALID_MODEL", "Import a binary glTF (.glb) file.", 422)
+        job_id = secrets.token_hex(16)
+        store = storage(request)
+        folder = store.work / job_id
+        folder.mkdir(mode=0o700)
+        try:
+            (folder / "upload.glb").write_bytes(raw)
+            await run_in_threadpool(document, folder / "upload.glb", settings.max_model)
+            store.new_job(job_id, key)
+            queue.enqueue(job_id, key, (importer,), False)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        event("import_queued", job_id=job_id)
+        return JobCreated(job_id=job_id, status="queued")
+
     @api.post("/v1/captures", tags=["Captures"], responses=api_errors(403, 503))
     async def create_capture(request: Request, key: Owner) -> CaptureSession:
         """Start a phone-capture link for this desktop session."""
@@ -534,7 +619,7 @@ def create_app(
         return require_model(request, model_id, key)
 
     def glb_response(request: Request, model_id: str, attachment: bool = False) -> FileResponse:
-        path = storage(request).path(model_id)
+        path = storage(request).served_path(model_id)
         if not path.is_file():
             raise Failure("NOT_FOUND", "Model asset not found.", 404)
         return FileResponse(
@@ -557,6 +642,44 @@ def create_app(
     async def model_glb(request: Request, model_id: str, key: Owner, download: bool = False) -> FileResponse:
         require_model(request, model_id, key)
         return glb_response(request, model_id, download)
+
+    @api.get("/v1/models/{model_id}/photo", response_class=FileResponse, tags=["Models"], responses=api_errors(404))
+    async def model_photo(request: Request, model_id: str, key: Owner) -> FileResponse:
+        """The framed cutout the model was generated from, for side-by-side and Match Photo View."""
+        require_model(request, model_id, key)
+        path = storage(request).photo_path(model_id)
+        if not path.is_file():
+            raise Failure("NOT_FOUND", "This model has no source photo.", 404)
+        return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, no-store"})
+
+    # ponytail: one lock for all placement saves; per-model locks if many owners edit at once.
+    placement_lock = asyncio.Lock()
+
+    def place(store: Storage, model_id: str, placement: Placement, camera: PhotoCamera | None) -> dict[str, Any]:
+        """File work only: SQLite stays on the event loop's thread."""
+        if placement.is_identity:
+            store.placed_path(model_id).unlink(missing_ok=True)
+            return {"placement": None}
+        source = store.path(model_id)
+        vertices = load_mesh(source).vertices
+        transform = matrix(placement, vertices)
+        write_placed(source, store.placed_path(model_id), transform)
+        return {
+            "placement": placement.model_dump(),
+            "measured_dimensions_m": dimensions(placement, vertices) if placement.measurement else None,
+            "photo_camera": move_camera(camera, transform).model_dump() if camera else None,
+        }
+
+    @api.put("/v1/models/{model_id}/placement", tags=["Models"], responses=api_errors(403, 404, 422))
+    async def save_placement(request: Request, model_id: str, placement: Placement, key: Owner) -> Model:
+        """Save front, upright, floor and measured size. Viewer, download and AR all receive the result."""
+        require_model(request, model_id, key)
+        store = storage(request)
+        async with placement_lock:
+            camera = store.original_info(model_id).photo_camera
+            saved = await run_in_threadpool(place, store, model_id, placement, camera)
+            store.save_placement(model_id, saved)
+        return require_model(request, model_id, key)
 
     @api.delete("/v1/models/{model_id}", status_code=204, tags=["Models"], responses=api_errors(403, 404))
     async def delete_model(request: Request, model_id: str, key: Owner) -> None:

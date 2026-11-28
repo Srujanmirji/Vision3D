@@ -11,7 +11,10 @@ import {
 import { RefreshCw } from "lucide-react";
 import { Button, ErrorState, Spinner } from "@/components/ui";
 import type { ModelViewerElement } from "@/types/model-viewer";
+import type { PhotoCamera } from "@/lib/api";
+import { photoOrbit } from "@/lib/placement";
 import {
+  MAX_FOV_DEG,
   getCameraPresetConfig,
   getLightingPresetConfig,
   type CameraPreset,
@@ -45,6 +48,12 @@ export interface InteractiveModelCanvasProps {
   shadows?: boolean;
   onMetadataLoaded?: (stats: RuntimeMeshMetadata) => void;
   onRenderModeFallback?: () => void;
+  /** When set, the camera sits where the source photo was taken instead of at the preset. */
+  photoCamera?: PhotoCamera | null;
+  /** The framed source photo drawn over the model at this opacity, aligned with `photoCamera`. */
+  photoOverlay?: { url: string; opacity: number } | null;
+  /** Receives a reader for the current camera azimuth in radians (0 = front). */
+  onAzimuthReader?: (read: () => number | null) => void;
 }
 
 export function InteractiveModelCanvas({
@@ -65,8 +74,27 @@ export function InteractiveModelCanvas({
   shadows = true,
   onMetadataLoaded,
   onRenderModeFallback,
+  photoCamera = null,
+  photoOverlay = null,
+  onAzimuthReader,
 }: InteractiveModelCanvasProps) {
   const viewerRef = useRef<ModelViewerElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  // Match Photo View renders in a square stage: the photo is square, and model-viewer applies the field
+  // of view differently in portrait, so only a square view lines up exactly with the photo.
+  const [photoSide, setPhotoSide] = useState<number | null>(null);
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!photoCamera || !stage) {
+      setPhotoSide(null);
+      return;
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setPhotoSide(Math.floor(Math.min(entry.contentRect.width, entry.contentRect.height)));
+    });
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [photoCamera]);
   const panStateRef = useRef<{
     active: boolean;
     lastX: number;
@@ -185,20 +213,32 @@ export function InteractiveModelCanvas({
     if (renderMode !== "textured" || !mvReady || !sharedSrc) return;
     const el = viewerRef.current;
     if (!el) return;
+    el.resetTurntableRotation?.(0);
+    if (photoCamera) {
+      const view = photoOrbit(photoCamera);
+      el.cameraOrbit = view.orbit;
+      el.cameraTarget = view.target;
+      el.fieldOfView = view.fov;
+      el.jumpCameraToGoal?.();
+      return;
+    }
     const presetCfg = getCameraPresetConfig(cameraPreset);
     el.cameraOrbit = presetCfg.orbit;
     el.cameraTarget = "auto auto auto";
     el.fieldOfView = `${fov}deg`;
-    el.resetTurntableRotation?.(0);
-  }, [cameraPreset, presetVersion, fov, renderMode, mvReady, sharedSrc]);
+  }, [cameraPreset, presetVersion, fov, renderMode, mvReady, sharedSrc, photoCamera]);
+
+  useEffect(() => {
+    onAzimuthReader?.(() => viewerRef.current?.getCameraOrbit?.().theta ?? null);
+  }, [onAzimuthReader]);
 
   // Apply live FOV zoom updates
   useEffect(() => {
-    if (renderMode !== "textured" || !mvReady || !sharedSrc) return;
+    if (renderMode !== "textured" || !mvReady || !sharedSrc || photoCamera) return;
     const el = viewerRef.current;
     if (!el) return;
     el.fieldOfView = `${fov}deg`;
-  }, [fov, renderMode, mvReady, sharedSrc]);
+  }, [fov, renderMode, mvReady, sharedSrc, photoCamera]);
 
   // Sync live lighting updates on <model-viewer>
   useEffect(() => {
@@ -377,7 +417,11 @@ export function InteractiveModelCanvas({
 
       {renderMode === "textured" ? (
         mvReady && sharedSrc ? (
-          <div className="relative h-full w-full">
+          <div ref={stageRef} className="relative flex h-full w-full items-center justify-center">
+          <div
+            className="relative h-full w-full"
+            style={photoCamera && photoSide ? { width: photoSide, height: photoSide } : undefined}
+          >
             <model-viewer
               key={`${modelKey}:${src}:${retryCount}`}
               ref={viewerRef}
@@ -385,13 +429,16 @@ export function InteractiveModelCanvas({
               ios-src={iosSrc ?? undefined}
               alt={alt}
               camera-controls
-              auto-rotate={autoRotate || undefined}
+              auto-rotate={(autoRotate && !photoCamera) || undefined}
               auto-rotate-delay={0}
               rotation-per-second="18deg"
               camera-orbit={presetCfg.orbit}
               min-camera-orbit="auto 0deg auto"
               max-camera-orbit="auto 180deg auto"
               field-of-view={`${fov}deg`}
+              // model-viewer otherwise caps the field of view at 30°: too narrow for the zoom slider and
+              // for SF3D's 40° photo camera.
+              max-field-of-view={`${MAX_FOV_DEG}deg`}
               interpolation-decay={120}
               environment-image="neutral"
               tone-mapping="commerce"
@@ -408,6 +455,19 @@ export function InteractiveModelCanvas({
             >
               <div slot="progress-bar" className="hidden" aria-hidden="true" />
             </model-viewer>
+
+            {photoCamera && photoOverlay ? (
+              // The photo frame is square and spans the viewport height, like the photo camera's view.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={photoOverlay.url}
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+                style={{ opacity: photoOverlay.opacity }}
+              />
+            ) : null}
+          </div>
 
             {/* Transparent pan-drag surface active ONLY when user selects Pan mode */}
             {interactionMode === "pan" && loaded && !loadError ? (

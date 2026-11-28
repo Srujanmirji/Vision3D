@@ -15,7 +15,7 @@ OUTPUT_EDGE = 1024
 MAX_MASK_BYTES = 1_100_000
 
 
-def prepare_image(raw: bytes, output: Path) -> None:
+def prepare_image(raw: bytes, output: Path, edge: int = OUTPUT_EDGE) -> None:
     try:
         with Image.open(BytesIO(raw)) as image:
             if (
@@ -31,7 +31,7 @@ def prepare_image(raw: bytes, output: Path) -> None:
             image.load()
             oriented = ImageOps.exif_transpose(image)
             mode = "RGBA" if "A" in oriented.getbands() or "transparency" in oriented.info else "RGB"
-            oriented.thumbnail((OUTPUT_EDGE, OUTPUT_EDGE), Image.Resampling.LANCZOS)
+            oriented.thumbnail((edge, edge), Image.Resampling.LANCZOS)
             converted = oriented.convert(mode)
             stripped = Image.frombytes(mode, converted.size, converted.tobytes())
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:

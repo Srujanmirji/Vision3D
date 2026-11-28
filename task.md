@@ -1,6 +1,21 @@
 # Implementation checklist
 Mark tasks complete only after verification.
 
+## Source fidelity — 28 November 2026
+
+- [x] Diagnose five real photos and five labelled generated images from SF3D's own photo camera. Separate mask errors, camera mismatch, geometry and texture. Keep framed inputs, models and photo-view renders.
+- [x] Keep the framed cutout and photo camera with each SF3D model. Record outline overlap, proportions and depth, and show advice instead of an accuracy score.
+- [x] Add Match Photo View, aligned at 0.990 (1280 px), 0.963 after placement and 0.835 (375 px). Fix model-viewer's 30° field-of-view cap and stop auto-rotate while matching.
+- [x] Persist Set Front, upright turns, floor and measured size in a placed GLB used by the viewer, download and AR share. Covered by backend and frontend tests.
+- [x] Add Scan mode with Apple Object Capture. Against ground truth it was 3–4× closer than one photo (mean 0.39–0.62% vs 1.14–1.97%). Scans release the warm model first.
+- [x] Add validated `.glb` import for exact existing models. Relabel Round and Box modes as generic shapes.
+- [x] Backend: 70 passed, 4 skipped. Frontend: 78 tests passed. Lint, types and production build pass. Live browser check passed for photo, Match Photo View, placement, Scan and import.
+- [ ] Scan a real object from phone photos, and record measured side, rear and size references.
+- [ ] Run Scan mode on the client's M1 Air (8 GB).
+- [ ] Find a free, commercial-use segmentation model that handles reflections and enclosed holes. U²-Net is still the automatic mask; background-colour hole removal was rejected because it removed real shoe pixels.
+
+See [RECONSTRUCTION_QUALITY_REPORT.md](RECONSTRUCTION_QUALITY_REPORT.md).
+
 ## AR and release rehearsal — 28 November 2026
 
 - [x] Review the latest remote audit and apply the worker cancellation, protocol recovery and TripoSR geometry-budget fixes. Verify the two-request queue with real local inference.

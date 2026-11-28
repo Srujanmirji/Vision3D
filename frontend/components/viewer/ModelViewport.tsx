@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import {
+  fetchModelPhoto,
   formatAppearanceLabel,
   jobStageLabel,
   type ApiErrorPayload,
@@ -42,6 +43,8 @@ import {
 import { friendlyError } from "@/lib/errorCopy";
 import { ElapsedTime } from "./ElapsedTime";
 import { InteractiveModelCanvas } from "./InteractiveModelCanvas";
+import { SourceFidelityPanel } from "./SourceFidelityPanel";
+import { servedGlbUrl } from "@/lib/placement";
 import {
   CAMERA_PRESETS,
   DEFAULT_FOV_DEG,
@@ -81,6 +84,7 @@ interface ModelViewportProps {
   retryLabel?: string;
   onCancelJob: () => void;
   onTriggerUpload: () => void;
+  onModelChange?: (model: ModelAsset) => void;
 }
 
 const RENDER_MODES: readonly { id: RenderMode; label: string }[] = [
@@ -107,6 +111,7 @@ export function ModelViewport({
   retryLabel = "Retry Generation",
   onCancelJob,
   onTriggerUpload,
+  onModelChange,
 }: ModelViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -158,8 +163,46 @@ export function ModelViewport({
     setFov((prev) => Math.min(MAX_FOV_DEG, prev + 5));
   }, []);
 
+  const [matchPhoto, setMatchPhoto] = useState(false);
+  const [overlayOpacity, setOverlayOpacity] = useState(0.5);
+  const [photo, setPhoto] = useState<{ id: string; url: string } | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+
   const handleSelectPreset = useCallback((preset: CameraPreset) => {
+    setMatchPhoto(false);
     setCameraPreset(preset);
+    setPresetVersion((v) => v + 1);
+  }, []);
+
+  const azimuthReader = useRef<() => number | null>(() => null);
+  const handleAzimuthReader = useCallback((read: () => number | null) => {
+    azimuthReader.current = read;
+  }, []);
+  const photoModelId = matchPhoto && model?.photo_url ? model.id : null;
+
+  // Fetch the framed source photo only while Match Photo View is on.
+  useEffect(() => {
+    if (!photoModelId) return;
+    const controller = new AbortController();
+    let url: string | null = null;
+    fetchModelPhoto(photoModelId, controller.signal)
+      .then((created) => {
+        url = created;
+        setPhoto({ id: photoModelId, url: created });
+        setPhotoError(null);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPhotoError("Could not load the source photo for the overlay.");
+      });
+    return () => {
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [photoModelId]);
+
+  const handleMatchPhotoChange = useCallback((on: boolean) => {
+    setMatchPhoto(on);
+    if (on) setRenderMode("textured");
     setPresetVersion((v) => v + 1);
   }, []);
 
@@ -670,7 +713,7 @@ export function ModelViewport({
               >
                 <InteractiveModelCanvas
                   modelKey={model.id}
-                  src={model.glb_url}
+                  src={servedGlbUrl(model)}
                   iosSrc={model.usdz_url}
                   alt={`Interactive 3D model: ${model.name}`}
                   renderMode={renderMode}
@@ -686,6 +729,11 @@ export function ModelViewport({
                   shadows={shadows}
                   onMetadataLoaded={handleMetadataLoaded}
                   onRenderModeFallback={() => setRenderMode("textured")}
+                  photoCamera={matchPhoto ? model.photo_camera : null}
+                  photoOverlay={
+                    matchPhoto && photo?.id === model.id ? { url: photo.url, opacity: overlayOpacity } : null
+                  }
+                  onAzimuthReader={handleAzimuthReader}
                 />
 
                 {interactionMode === "pan" && (
@@ -754,6 +802,20 @@ export function ModelViewport({
             {model.byte_size ? <span>{formatBytes(model.byte_size)}</span> : null}
           </div>
         </div>
+      ) : null}
+
+      {hasModel && model && !model.is_sample && onModelChange ? (
+        <SourceFidelityPanel
+          key={model.id}
+          model={model}
+          matchPhoto={matchPhoto}
+          overlayOpacity={overlayOpacity}
+          photoError={matchPhoto ? photoError : null}
+          onMatchPhotoChange={handleMatchPhotoChange}
+          onOverlayOpacityChange={setOverlayOpacity}
+          onModelChange={onModelChange}
+          readAzimuth={() => azimuthReader.current()}
+        />
       ) : null}
 
       {/* Expandable Studio Lighting Controls Strip */}

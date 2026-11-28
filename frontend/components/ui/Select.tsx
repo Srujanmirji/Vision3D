@@ -38,7 +38,7 @@ export function Select({
       <div className="relative">
         <select
           id={selectId}
-          className={`w-full min-h-[42px] appearance-none rounded-[10px] border border-border-subtle bg-raised pl-3.5 pr-9 py-2 text-sm text-ink-primary transition-colors hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-45 ${className}`}
+          className={`w-full min-h-[44px] appearance-none rounded-[10px] border border-border-subtle bg-raised pl-3.5 pr-9 py-2 text-sm text-ink-primary transition-colors hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-45 ${className}`}
           {...rest}
         >
           {options.map((opt) => (

@@ -1,0 +1,12 @@
+/Users/srujanmirji/vision3d-sf3d/venv/lib/python3.12/site-packages/timm/models/layers/__init__.py:49: FutureWarning: Importing from timm.models.layers is deprecated, please import via timm.layers
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.layers", FutureWarning)
+After Remesh 9634 19264
+After Remesh 11850 23696
+After Remesh 7148 14312
+After Remesh 1690 3368
+After Remesh 12518 25032
+After Remesh 19214 38424
+After Remesh 13124 26248
+After Remesh 19868 39732
+After Remesh 14726 29448
+After Remesh 11578 23156

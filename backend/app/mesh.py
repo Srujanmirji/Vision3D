@@ -58,7 +58,7 @@ def document(path: Path, limit: int) -> dict[str, Any]:
         result: dict[str, Any] = data
         return result
     except (IndexError, KeyError, TypeError, ValueError, OSError, struct.error) as exc:
-        raise Failure("INVALID_MODEL", "Provider output is not a supported embedded GLB.") from exc
+        raise Failure("INVALID_MODEL", "The model is not a supported embedded GLB.") from exc
 
 
 def load_mesh(path: Path) -> trimesh.Trimesh:
@@ -76,7 +76,7 @@ def load_mesh(path: Path) -> trimesh.Trimesh:
             raise ValueError
         return mesh
     except (IndexError, KeyError, ValueError, TypeError, OverflowError, RuntimeError) as exc:
-        raise Failure("INVALID_MODEL", "Provider output does not contain valid triangles.") from exc
+        raise Failure("INVALID_MODEL", "The model does not contain valid triangles.") from exc
 
 
 def verify_embedded_textures(path: Path, data: dict[str, Any]) -> None:
@@ -198,7 +198,9 @@ def simplify_colored(mesh: trimesh.Trimesh, visual: trimesh.visual.ColorVisuals)
     return result
 
 
-def finish_mesh(source: Path, output: Path, limit: int, allow_shape: bool) -> MeshInfo:
+def finish_mesh(
+    source: Path, output: Path, limit: int, allow_shape: bool, keep_materials: bool = False
+) -> MeshInfo:
     data = document(source, limit)
     mesh = load_mesh(source)
     primitives = [p for item in data["meshes"] for p in item["primitives"]]
@@ -209,9 +211,14 @@ def finish_mesh(source: Path, output: Path, limit: int, allow_shape: bool) -> Me
         and "baseColorTexture" in materials[p["material"]].get("pbrMetallicRoughness", {})
         for p in primitives
     )
+    has_materials = bool(materials) and all("material" in p for p in primitives)
     if native:
         output.write_bytes(source.read_bytes())
         appearance: Appearance = "native_texture"
+    elif keep_materials and has_materials and not all("COLOR_0" in p["attributes"] for p in primitives):
+        # Solid-colour CAD parts: the PBR factors are the appearance, so keep the file as supplied.
+        output.write_bytes(source.read_bytes())
+        appearance = "native_material"
     else:
         mesh.update_faces((mesh.area_faces > 1e-12) & mesh.unique_faces())
         mesh.remove_unreferenced_vertices()
@@ -262,7 +269,7 @@ def finish_mesh(source: Path, output: Path, limit: int, allow_shape: bool) -> Me
     mesh = load_mesh(output)
     if len(mesh.faces) > MAX_TRIANGLES or not (mesh.area_faces > 1e-12).all():
         raise Failure("INVALID_MODEL", "Model exceeds the triangle budget or contains degenerate faces.")
-    if appearance != "shape_only":
+    if appearance in ("native_texture", "baked_texture"):
         verify_embedded_textures(output, final)
     extent = mesh.extents.tolist()
     return MeshInfo(

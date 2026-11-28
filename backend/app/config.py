@@ -13,6 +13,7 @@ class Settings:
     primary_space: str | None = None
     local_home: Path | None = None
     sf3d_home: Path | None = None
+    scan_binary: Path | None = None
     community_demo: bool = False
     shape_fallback: bool = False
     hf_token: str | None = None
@@ -49,6 +50,8 @@ class Settings:
             (self.sf3d_home / "venv" / "bin" / "python").is_file() and (self.sf3d_home / "stable-fast-3d").is_dir()
         ):
             raise ValueError("LOCAL_SF3D_HOME must contain venv/ and stable-fast-3d/; run scripts/setup-local-sf3d.sh")
+        if self.scan_binary and not (self.scan_binary.is_file() and os.access(self.scan_binary, os.X_OK)):
+            raise ValueError("LOCAL_SCAN_BINARY must be the executable built by scripts/setup-local-scan.sh")
         if self.primary_space and not re.fullmatch(r"[\w.-]+/[\w.-]+", self.primary_space, re.ASCII):
             raise ValueError("TRIPOSR_SPACE must be a Hugging Face Space ID")
         if self.public_app:
@@ -99,6 +102,7 @@ class Settings:
             primary_space=os.getenv("TRIPOSR_SPACE") or None,
             local_home=Path(os.environ["LOCAL_TRIPOSR_HOME"]).expanduser() if os.getenv("LOCAL_TRIPOSR_HOME") else None,
             sf3d_home=Path(os.environ["LOCAL_SF3D_HOME"]).expanduser() if os.getenv("LOCAL_SF3D_HOME") else None,
+            scan_binary=Path(os.environ["LOCAL_SCAN_BINARY"]).expanduser() if os.getenv("LOCAL_SCAN_BINARY") else None,
             community_demo=os.getenv("VISION3D_COMMUNITY_DEMO") == "1",
             shape_fallback=os.getenv("VISION3D_SHAPE_FALLBACK") == "1",
             hf_token=os.getenv("HF_TOKEN") or None,

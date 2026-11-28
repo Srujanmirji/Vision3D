@@ -1,4 +1,97 @@
-# SF3D reconstruction quality report
+# Source-fidelity report
+
+28 November 2026, IST, on an Apple M5 Mac with 16 GB of memory. The earlier SF3D baseline and mask-review study follows in the second half of this file.
+
+## What changed
+
+- **Photo camera and comparison.** SF3D always conditions on one camera: 1.6 units along −Z, 40° field of view, Y up. Projecting the output from that camera reproduced the framed input silhouette at IoU 0.986 for the shoe and 0.978 for the chair. Each SF3D model now keeps the exact framed cutout it was made from and the photo camera. It also records outline overlap, width and height against the photo, and depth ÷ width. When those suggest a problem, the owner gets plain advice about which extra view or measurement would help. Nothing is reported as an accuracy percentage.
+- **Match Photo View.** Shows the model from the photo's own camera, with the photo overlaid at adjustable opacity. This camera is stored separately from the placement and moves with it.
+- **Placement and measured size.** Set Front from the current view, tip or roll by 90°, rest on the floor, and enter one real dimension. The backend bakes this into a separate placed GLB. The viewer, GLB download, USDZ conversion and AR share link all receive that file. Sizes are labelled as measured only after the owner enters a measurement.
+- **Scan mode.** 20–120 overlapping photos are reconstructed on the Mac by Apple Object Capture, which is free on Apple silicon and downloads nothing. It runs as an ordinary local job.
+- **Import an exact model.** A `.glb` is validated like generated output, within 100,000 triangles and 10 MB.
+- **Honest labels.** Round and Box modes now say they build a generic shape with the photo wrapped on it, not the object's own form.
+
+## Diagnosis on real photos and generated images
+
+There are five real photographs: chair, shoe, water bottle, toy and headphones. The five owner-supplied starter images (radio, sneaker, armchair, suitcase as the bag case, and robot) look AI-generated, so they are labelled as generated, not photographs. No physical object, reference scan or independent side or rear photo was available for any of them.
+
+| Input | Kind | Outline overlap from photo camera | Width / height vs photo | Depth ÷ width | Texture ΔE (mean / p90) | L* shift | What the six views and photo view show |
+|---|---|---:|---:|---:|---:|---:|---|
+| Chair | real | 0.965 | 1.00 / 1.00 | 0.96 | 40.8 / 51.0 | +31.5 | Legs and seat kept; rear approximate |
+| Shoe | real | 0.980 | 1.01 / 1.01 | 0.49 | 30.1 / 40.9 | +15.6 | Logo and sole kept |
+| Bottle | real | 0.962 | 1.01 / 1.01 | 1.17 | 28.3 / 38.1 | +28.2 | **Mask error**: reflection baked into a false dark base, plus black blotches |
+| Toy (cluttered) | real | 0.939 | 1.00 / 0.94 | 0.57 | 30.4 / 44.3 | +27.8 | **Missing parts**: arm and wheels lost to clutter; shallow (PCA thickness 0.135) |
+| Headphones | real | 0.940 | 1.01 / 1.01 | 0.35 | 21.8 / 38.3 | +16.5 | **Mask error**: ragged hole where the yellow background filled the headband opening |
+| Radio | generated | 0.990 | 1.00 / 1.01 | 0.84 | 18.0 / 36.2 | +9.4 | Clean |
+| Sneaker | generated | 0.992 | 1.00 / 1.00 | 0.62 | 19.9 / 35.0 | +11.2 | Clean |
+| Armchair | generated | 0.988 | 1.00 / 1.01 | 0.94 | 46.1 / 54.1 | +37.9 | **Colour change**: olive green renders lime |
+| Suitcase (bag) | generated | 0.982 | 1.00 / 1.01 | 1.01 | 30.6 / 37.8 | +13.7 | Clean |
+| Robot | generated | 0.986 | 1.02 / 1.00 | 0.92 | 10.8 / 18.3 | +5.3 | Clean |
+
+[Side-by-side photo views](verification/source-fidelity/photo-view-comparison.jpg) · [Numbers](verification/source-fidelity/runs/diagnosis.json) · [Models and framed inputs](verification/source-fidelity/runs)
+
+How to read it:
+
+- **Camera-angle mismatch: none found.** Every model matches its own photo at 0.94–0.99 from the photo camera.
+- **The front check cannot find mask errors.** The model faithfully copies whatever the mask included. The bottle and headphones score well while visibly wrong, so the mask review remains the fix. Against hand-traced reference masks, the automatic mask scored 0.713 (bottle) and 0.793 (headphones). Reviewed masks improved overlap from 0.525 to 0.912 and from 0.783 to 0.933, as described in the earlier study below.
+- **Geometry distortion** shows up on the toy as missing parts and shallow depth. Hidden sides cannot be checked from one photo; see the scan comparison below.
+- **Texture and lighting.** ΔE compares an unlit render of the texture with the photo where both show the object. Every texture is brighter than its photo (L* +5 to +38), consistent with SF3D removing shading; the lit viewer adds shading back, so this overstates what users see. The armchair's hue shift is a real colour change.
+
+## One photo versus Scan mode, against known ground truth
+
+Scan mode needs overlapping photos of a real object, and none were available. To get exact side and rear references, three textured meshes (shoe, headphones and chair) were rendered from 48 viewpoints: rings at 12°, 38° and 62° elevation, 16 per ring. Each was then rebuilt two ways:
+
+- **One photo:** SF3D from one of those renders.
+- **Scan:** Object Capture from all 48 renders.
+
+Each result was aligned to the true mesh by similarity ICP. Distances are surface distances from every side, as a percentage of the reference bounding-box diagonal.
+
+| Object | One photo: mean distance | One photo: p90 | Scan: mean distance | Scan: p90 | Scan time |
+|---|---:|---:|---:|---:|---:|
+| Shoe | 1.14% | 2.26% | **0.40%** | **0.65%** | 14.8 s |
+| Headphones | 1.63% | 3.22% | **0.39%** | **0.61%** | 16.9 s |
+| Chair | 1.97% | 5.11% | **0.62%** | **1.18%** | 13.4 s |
+
+[Raw results](verification/source-fidelity/results.txt)
+
+Failures and limits:
+
+- **Plain surfaces.** Object Capture failed in 2 s on the plain, single-colour sample chair: smooth upholstery gives it nothing to match.
+- **Memory.** It also failed (`processError`) whenever a warm SF3D process held memory on this 16 GB Mac. Swap was at 14 of 15 GB. Scan jobs now release the warm model first, and a test covers that.
+- **Scale.** Scan output scale is arbitrary, so a measured dimension is still needed.
+- **Not yet tested:** real phone photos and the client's M1 Air (8 GB).
+
+## Browser verification
+
+Local production build on port 3391 against an isolated API on 8391, with SF3D and Scan enabled.
+
+- **Real shoe photo:** generated by SF3D in 44–52 s cold. Outline overlap 0.98, no flags.
+- **Match Photo View**, operated by keyboard: the drawn model and the photo overlay overlap at **0.990** at 1280 px, **0.963** after saving a placement, and **0.835** at 375 px.
+  - Two bugs were found and fixed on the way: model-viewer silently capped the field of view at 30°, and auto-rotate turned the model away from the photo angle.
+  - Portrait viewers apply the field of view differently, so Match Photo View renders in a square stage.
+- **Placement:** saving 28 cm height plus floor refetched the placed GLB. Reported dimensions were 30.8 × 28.0 × 15.1 cm.
+- **Scan:** 48 photos uploaded and finished in 15 s, giving 14,348 triangles, a native texture and a 3.2 MB GLB.
+- **Import:** the sample chair imported at its true 0.83 × 1.07 × 0.72 m.
+- **Layout:** no horizontal scroll at 375 px. Panel controls are at least 44 px tall, except the floor checkbox's own 18 px box, whose 44 px label row is the click target.
+
+[Screenshots and results](verification/source-fidelity/browser)
+
+## Reproduce
+
+```sh
+sh scripts/setup-local-scan.sh                       # builds ~/vision3d-scan/vision3d-scan
+.venv/bin/python verification/source-fidelity/diagnose.py verification/source-fidelity/runs
+node verification/source-fidelity/photo_view.mjs verification/source-fidelity/runs
+.venv/bin/python verification/source-fidelity/appearance.py verification/source-fidelity/runs
+node verification/source-fidelity/orbit.mjs verification/reconstruction-quality/baseline/shoe.glb /tmp/orbit-shoe 16
+~/vision3d-scan/vision3d-scan /tmp/orbit-shoe /tmp/scan-shoe reduced
+~/vision3d-sf3d/venv/bin/python verification/source-fidelity/geometry.py \
+  verification/reconstruction-quality/baseline/shoe.glb /tmp/single-shoe.glb /tmp/scan-shoe/*.obj
+node verification/source-fidelity/browser.mjs verification/reconstruction/inputs/shoes.jpg /tmp/orbit-shoe \
+  frontend/public/samples/sample-chair.glb
+```
+
+# Earlier study: SF3D reconstruction quality
 
 28 November 2026, IST. Local SF3D on an Apple M5 Mac with 16 GiB RAM, macOS 27.2.1, using the CPU and the existing `ff21fc4` SF3D install. We used five real photos and the cached model weights. The evidence includes [six views of each baseline and reviewed result](verification/reconstruction-quality/six-view-comparison.jpg), [manual mask comparisons](verification/reconstruction-quality/edited-mask-comparison.jpg), and [texture and lighting comparisons](verification/reconstruction-quality/texture-comparison.jpg). The source photos and the SF3D input camera provide the visual reference. No reference scans or real rear-view photographs were available.
 

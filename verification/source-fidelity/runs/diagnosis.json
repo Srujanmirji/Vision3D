@@ -1,0 +1,192 @@
+{
+  "chair": {
+    "kind": "real",
+    "seconds": 21.99,
+    "triangles": 19264,
+    "fidelity": {
+      "silhouette_iou": 0.965,
+      "width_ratio": 1.0,
+      "height_ratio": 1.0,
+      "depth_to_width": 0.956,
+      "flags": [],
+      "advice": []
+    },
+    "pca_thickness": 0.531,
+    "appearance": {
+      "mean_delta_e": 40.78,
+      "p90_delta_e": 51.01,
+      "mean_lightness_shift": 31.48
+    }
+  },
+  "shoe": {
+    "kind": "real",
+    "seconds": 15.56,
+    "triangles": 23694,
+    "fidelity": {
+      "silhouette_iou": 0.98,
+      "width_ratio": 1.009,
+      "height_ratio": 1.005,
+      "depth_to_width": 0.491,
+      "flags": [],
+      "advice": []
+    },
+    "pca_thickness": 0.385,
+    "appearance": {
+      "mean_delta_e": 30.12,
+      "p90_delta_e": 40.86,
+      "mean_lightness_shift": 15.62
+    }
+  },
+  "bottle": {
+    "kind": "real",
+    "seconds": 14.58,
+    "triangles": 14312,
+    "fidelity": {
+      "silhouette_iou": 0.962,
+      "width_ratio": 1.01,
+      "height_ratio": 1.005,
+      "depth_to_width": 1.17,
+      "flags": [],
+      "advice": []
+    },
+    "pca_thickness": 0.397,
+    "appearance": {
+      "mean_delta_e": 28.25,
+      "p90_delta_e": 38.07,
+      "mean_lightness_shift": 28.17
+    }
+  },
+  "toy": {
+    "kind": "real",
+    "seconds": 13.68,
+    "triangles": 3368,
+    "fidelity": {
+      "silhouette_iou": 0.939,
+      "width_ratio": 1.0,
+      "height_ratio": 0.943,
+      "depth_to_width": 0.568,
+      "flags": [],
+      "advice": []
+    },
+    "pca_thickness": 0.135,
+    "appearance": {
+      "mean_delta_e": 30.37,
+      "p90_delta_e": 44.3,
+      "mean_lightness_shift": 27.83
+    }
+  },
+  "headphones": {
+    "kind": "real",
+    "seconds": 15.6,
+    "triangles": 25032,
+    "fidelity": {
+      "silhouette_iou": 0.94,
+      "width_ratio": 1.005,
+      "height_ratio": 1.005,
+      "depth_to_width": 0.354,
+      "flags": [],
+      "advice": []
+    },
+    "pca_thickness": 0.301,
+    "appearance": {
+      "mean_delta_e": 21.82,
+      "p90_delta_e": 38.29,
+      "mean_lightness_shift": 16.54
+    }
+  },
+  "radio": {
+    "kind": "generated",
+    "seconds": 15.78,
+    "triangles": 38422,
+    "fidelity": {
+      "silhouette_iou": 0.99,
+      "width_ratio": 1.0,
+      "height_ratio": 1.005,
+      "depth_to_width": 0.842,
+      "flags": [],
+      "advice": []
+    },
+    "pca_thickness": 0.613,
+    "appearance": {
+      "mean_delta_e": 18.04,
+      "p90_delta_e": 36.21,
+      "mean_lightness_shift": 9.36
+    }
+  },
+  "sneaker-generated": {
+    "kind": "generated",
+    "seconds": 14.6,
+    "triangles": 26246,
+    "fidelity": {
+      "silhouette_iou": 0.992,
+      "width_ratio": 0.995,
+      "height_ratio": 1.0,
+      "depth_to_width": 0.62,
+      "flags": [],
+      "advice": []
+    },
+    "pca_thickness": 0.43,
+    "appearance": {
+      "mean_delta_e": 19.85,
+      "p90_delta_e": 35.02,
+      "mean_lightness_shift": 11.16
+    }
+  },
+  "armchair": {
+    "kind": "generated",
+    "seconds": 15.1,
+    "triangles": 39732,
+    "fidelity": {
+      "silhouette_iou": 0.988,
+      "width_ratio": 1.0,
+      "height_ratio": 1.005,
+      "depth_to_width": 0.937,
+      "flags": [],
+      "advice": []
+    },
+    "pca_thickness": 0.714,
+    "appearance": {
+      "mean_delta_e": 46.1,
+      "p90_delta_e": 54.07,
+      "mean_lightness_shift": 37.93
+    }
+  },
+  "suitcase-bag": {
+    "kind": "generated",
+    "seconds": 14.46,
+    "triangles": 29448,
+    "fidelity": {
+      "silhouette_iou": 0.982,
+      "width_ratio": 1.0,
+      "height_ratio": 1.005,
+      "depth_to_width": 1.009,
+      "flags": [],
+      "advice": []
+    },
+    "pca_thickness": 0.545,
+    "appearance": {
+      "mean_delta_e": 30.61,
+      "p90_delta_e": 37.84,
+      "mean_lightness_shift": 13.71
+    }
+  },
+  "robot": {
+    "kind": "generated",
+    "seconds": 15.21,
+    "triangles": 23156,
+    "fidelity": {
+      "silhouette_iou": 0.986,
+      "width_ratio": 1.016,
+      "height_ratio": 1.0,
+      "depth_to_width": 0.918,
+      "flags": [],
+      "advice": []
+    },
+    "pca_thickness": 0.512,
+    "appearance": {
+      "mean_delta_e": 10.78,
+      "p90_delta_e": 18.34,
+      "mean_lightness_shift": 5.27
+    }
+  }
+}
