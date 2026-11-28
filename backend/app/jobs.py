@@ -273,7 +273,7 @@ def import_model(source: Path, target: Path, limit: int) -> MeshInfo:
     """An existing exact model: validate it like generated output, within the phone triangle budget."""
     if len(load_mesh(source).faces) > MAX_TRIANGLES:
         raise Failure("INVALID_MODEL", f"Simplify the model to {MAX_TRIANGLES:,} triangles or fewer before importing.")
-    return finish_mesh(source, target, limit, True)
+    return finish_mesh(source, target, limit, True, keep_materials=True)
 
 
 async def subprocess_runner(

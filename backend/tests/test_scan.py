@@ -34,8 +34,8 @@ def textured_obj(folder: Path) -> None:
     mesh = trimesh.creation.box(extents=(0.3, 0.2, 0.1))
     texture = Image.fromarray(np.random.default_rng(1).integers(0, 255, (64, 64, 3), dtype=np.uint8))
     uv = np.random.default_rng(2).random((len(mesh.vertices), 2))
-    material = trimesh.visual.material.SimpleMaterial(image=texture)
-    mesh.visual = trimesh.visual.TextureVisuals(uv=uv, material=material)
+    material = trimesh.visual.material.SimpleMaterial(image=texture)  # type: ignore[no-untyped-call]
+    mesh.visual = trimesh.visual.TextureVisuals(uv=uv, material=material)  # type: ignore[no-untyped-call]
     folder.mkdir(parents=True, exist_ok=True)
     mesh.export(folder / "baked_mesh.obj")
 
@@ -147,7 +147,7 @@ def test_import_validates_an_exact_model_and_rejects_bad_files(tmp_path: Path) -
         assert model["bounds_extent"] == pytest.approx([0.3, 0.2, 0.1])
         assert client.post("/v1/models/import", files={"model": ("a.glb", b"not a model")}).status_code == 422
         too_dense = client.post("/v1/models/import", files={"model": ("d.glb", dense.read_bytes())})
-        assert terminal(client, too_dense.json()["job_id"])["error"]["code"] == "INVALID_MODEL"
+        assert terminal(client, too_dense.json()["job_id"])["error"]["code"] == "INVALID_MODEL"  # type: ignore[index]
 
 
 def test_scan_runner_releases_the_warm_model_before_object_capture(
@@ -173,3 +173,30 @@ def test_scan_runner_releases_the_warm_model_before_object_capture(
     scanner = Provider("scan-local", "Scan", str(executable(tmp_path)), "scan", True)
     info = asyncio.run(jobs.scan_runner(scanner, folder, False, Settings(data=tmp_path / "data"), lambda _: None))
     assert calls == ["release warm model", "scan"] and info.appearance == "native_texture"
+
+
+def test_import_keeps_solid_colour_materials(tmp_path: Path) -> None:
+    part = trimesh.creation.box(extents=(0.4, 0.2, 0.1))
+    part.visual = trimesh.visual.TextureVisuals(  # type: ignore[no-untyped-call]
+        material=trimesh.visual.material.PBRMaterial(  # type: ignore[no-untyped-call]
+            baseColorFactor=[200, 30, 30, 255], metallicFactor=0.4
+        )
+    )
+    part.export(tmp_path / "cad.glb")
+    with TestClient(create_app(Settings(data=tmp_path / "data"), import_only)) as client:
+        created = client.post("/v1/models/import", files={"model": ("cad.glb", (tmp_path / "cad.glb").read_bytes())})
+        job = terminal(client, created.json()["job_id"])
+        assert job["status"] == "succeeded", job
+        model = client.get(f"/v1/models/{job['model_id']}").json()
+        assert model["appearance"] == "native_material"
+        glb = client.get(f"/v1/models/{job['model_id']}/glb").content
+    assert glb == (tmp_path / "cad.glb").read_bytes()
+
+
+def test_cors_allows_placement_put_from_the_frontend(tmp_path: Path) -> None:
+    with TestClient(create_app(Settings(data=tmp_path / "data"), import_only)) as client:
+        reply = client.options(
+            "/v1/models/x/placement",
+            headers={"Origin": "http://localhost:3000", "Access-Control-Request-Method": "PUT"},
+        )
+    assert reply.status_code == 200 and "PUT" in reply.headers["access-control-allow-methods"]

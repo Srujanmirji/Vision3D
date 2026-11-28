@@ -6,7 +6,7 @@ from .fidelity import Fidelity, PhotoCamera
 from .placement import Placement
 
 Status = Literal["queued", "processing", "succeeded", "failed"]
-Appearance = Literal["baked_texture", "native_texture", "shape_only"]
+Appearance = Literal["baked_texture", "native_texture", "native_material", "shape_only"]
 
 
 class Error(BaseModel):

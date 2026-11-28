@@ -23,15 +23,15 @@ QUARTER_TURN_Y = (0.0, math.sin(math.pi / 4), 0.0, math.cos(math.pi / 4))
 
 
 def box(width: float, height: float, depth: float) -> trimesh.Trimesh:
-    return trimesh.creation.box(extents=(width, height, depth))
+    return trimesh.creation.box(extents=(width, height, depth))  # type: ignore[no-any-return]
 
 
 def small_colored_box(path: Path) -> None:
     """A coloured 0.6 x 0.4 x 0.3 box: small enough to sit inside the photo camera's frame like SF3D output."""
     colored_box(path)
     mesh = trimesh.load(path, force="mesh")
-    mesh.apply_scale((0.6, 0.4, 0.3))
-    mesh.export(path)
+    mesh.apply_scale((0.6, 0.4, 0.3))  # type: ignore[no-untyped-call]
+    mesh.export(path)  # type: ignore[no-untyped-call]
 
 
 def photo_of(mesh: trimesh.Trimesh, size: int = 512) -> Image.Image:

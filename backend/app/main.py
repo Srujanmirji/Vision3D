@@ -189,7 +189,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=[allowed_origin],
         allow_credentials=True,
-        allow_methods=["GET", "HEAD", "POST", "DELETE"],
+        allow_methods=["GET", "HEAD", "POST", "PUT", "DELETE"],
         allow_headers=["Content-Type", "Range"],
         expose_headers=["Content-Disposition", "Content-Range"],
     )

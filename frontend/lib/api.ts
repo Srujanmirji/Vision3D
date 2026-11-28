@@ -2,7 +2,7 @@ import { shrinkForUpload } from "./uploadImage";
 
 export type JobStatus = "queued" | "processing" | "succeeded" | "failed";
 
-export type ModelAppearance = "baked_texture" | "native_texture" | "shape_only";
+export type ModelAppearance = "baked_texture" | "native_texture" | "native_material" | "shape_only";
 
 export type ApiErrorCode =
   | "INVALID_IMAGE"
@@ -267,6 +267,7 @@ export function getModelDownloadUrl(model: ModelAsset): string {
 export function formatAppearanceLabel(appearance?: ModelAppearance): string | null {
   if (appearance === "baked_texture") return "Baked Texture";
   if (appearance === "native_texture") return "Textured";
+  if (appearance === "native_material") return "Original Materials";
   if (appearance === "shape_only") return "Shape Only";
   return null;
 }
