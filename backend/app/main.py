@@ -30,7 +30,7 @@ from .images import (
     foreground_preview,
     prepare_image,
 )
-from .jobs import Jobs, Runner, event, run_step, subprocess_runner
+from .jobs import BETTER_SHAPE_MARKER, Jobs, Runner, event, run_step, subprocess_runner
 from .mesh import document, load_mesh
 from .middleware import UploadBodyLimit
 from .placement import Placement, dimensions, matrix, move_camera, write_placed
@@ -310,6 +310,7 @@ def create_app(
             scan_mode=scanner is not None,
             scan_photo_range=(MIN_PHOTOS, MAX_PHOTOS),
             four_view_mode=viewer is not None,
+            better_shape=settings.hunyuan_home is not None,
             provider_chain=capabilities,
             inference=jobs(request).inference_health(bool(providers)),
         )
@@ -384,8 +385,11 @@ def create_app(
         claim: Callable[[str], None] | None = None,
         mode: Mode = "auto",
         foreground_mask: UploadFile | None = None,
+        better_shape: bool = False,
     ) -> str:
         """Validate, strip and queue one upload. Shared by desktop uploads and phone captures."""
+        if better_shape and not settings.hunyuan_home:
+            raise Failure("BETTER_SHAPE_UNAVAILABLE", "Better shape needs Hunyuan3D-2mini on the server's Mac.", 422)
         rate.check(upload_peer(request, settings.trusted_proxy_ips))
         if mode != "auto":
             if mode not in shape_providers:
@@ -428,6 +432,8 @@ def create_app(
                 if len(mask_bytes) > MAX_MASK_BYTES:
                     raise Failure("INVALID_MASK", "The mask exceeds the size limit.", 413)
                 await run_in_threadpool(apply_reviewed_mask, folder / "input.png", mask_bytes)
+            if better_shape:
+                (folder / BETTER_SHAPE_MARKER).touch()
             if len(queue.active) >= settings.queue_limit:
                 raise Failure("QUEUE_FULL", "The generation queue is full.", 429)
             if claim:
@@ -456,10 +462,13 @@ def create_app(
         foreground_mask: Annotated[
             UploadFile | None, File(description="Optional reviewed PNG mask for local SF3D only.")
         ] = None,
+        better_shape: Annotated[
+            bool, Form(description="Add the slower Hunyuan3D-2mini hybrid shape step (about 2-3 min).")
+        ] = False,
     ) -> JobCreated:
         job_id = await start_job(
             request, key, image, allow_external_processing, remove_background, provider,
-            mode=mode, foreground_mask=foreground_mask,
+            mode=mode, foreground_mask=foreground_mask, better_shape=better_shape,
         )
         return JobCreated(job_id=job_id, status="queued")
 

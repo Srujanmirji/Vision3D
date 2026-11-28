@@ -50,6 +50,7 @@ export function CreateWorkspace() {
   const previewRef = useRef<string | null>(null);
 
   const [photoCount, setPhotoCount] = useState<PhotoCount>("one");
+  const [betterShape, setBetterShape] = useState(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
 
@@ -330,6 +331,7 @@ export function CreateWorkspace() {
           reviewedForeground: useReviewedForeground,
           mode,
           quality: activeQuality || undefined,
+          better_shape: Boolean(health?.better_shape) && mode === "auto" && betterShape,
         },
         signal
       );
@@ -422,6 +424,9 @@ export function CreateWorkspace() {
           ) : (
           <ImageInputPanel
             headerAccessory={photoSwitch}
+            betterShapeAvailable={Boolean(health?.better_shape)}
+            betterShape={betterShape}
+            onBetterShapeChange={setBetterShape}
             uploadedImage={uploadedImage}
             onImageValidated={handleImageValidated}
             onPhoneJob={handlePhoneJob}

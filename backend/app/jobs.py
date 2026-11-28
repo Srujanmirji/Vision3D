@@ -41,6 +41,8 @@ from .texture import TextureReport, refine, replace_base_colour
 
 logger = logging.getLogger("uvicorn.error")
 HUNYUAN_TIMEOUT = 300
+# Present in a job's folder when the owner asked for the slower hybrid shape step.
+BETTER_SHAPE_MARKER = "better-shape"
 VIEWS_TIMEOUT = 900  # Hunyuan3D-2mv took 5-7 min on a 16 GB M5 under memory pressure
 ERRORS = {
     "PROVIDER_UNAVAILABLE": "The generation provider is unavailable.",
@@ -248,7 +250,8 @@ async def sf3d_runner(
     source = folder.parent / SOURCE_NAME
     info = await asyncio.to_thread(match_photo, info, folder / "model.glb", photo, source, crop)
     flat = info.fidelity is not None and "flat_reconstruction" in info.fidelity.flags
-    if config.hunyuan_home and info.photo_camera and not flat:
+    wanted = (folder.parent / BETTER_SHAPE_MARKER).is_file()
+    if config.hunyuan_home and wanted and info.photo_camera and not flat:
         stage("refining_shape")
         info = await refine_shape(config.hunyuan_home, folder, info, source, crop, config.max_model)
     return info

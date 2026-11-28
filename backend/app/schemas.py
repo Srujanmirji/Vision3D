@@ -144,6 +144,8 @@ class Health(BaseModel):
     scan_photo_range: tuple[int, int] = (20, 120)
     # Four-photo mode (front, left, back, right): needs the optional Hunyuan3D-2mv install.
     four_view_mode: bool = False
+    # The optional slower hybrid shape step can be requested per photo job.
+    better_shape: bool = False
     provider_chain: list[Capability]
     inference: InferenceHealth
 

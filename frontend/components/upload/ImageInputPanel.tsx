@@ -30,6 +30,10 @@ import {
 interface ImageInputPanelProps {
   /** Rendered under the heading, e.g. the one-photo / four-photo switch. */
   headerAccessory?: ReactNode;
+  /** Shown when the server offers the slower hybrid shape step. */
+  betterShapeAvailable?: boolean;
+  betterShape?: boolean;
+  onBetterShapeChange?: (on: boolean) => void;
   uploadedImage: ValidatedImageInfo | null;
   onImageValidated: (image: ValidatedImageInfo) => void;
   onClearImage: () => void;
@@ -64,6 +68,9 @@ interface ImageInputPanelProps {
 
 export function ImageInputPanel({
   headerAccessory,
+  betterShapeAvailable = false,
+  betterShape = false,
+  onBetterShapeChange,
   uploadedImage,
   onImageValidated,
   onClearImage,
@@ -358,6 +365,24 @@ export function ImageInputPanel({
             />
           </div>
         )}
+
+        {betterShapeAvailable && mode === "auto" && onBetterShapeChange ? (
+          <div className="rounded-[10px] border border-border-subtle bg-obsidian/55 px-3.5 py-2.5">
+            <CopperSwitch
+              id="better-shape-switch"
+              label="Better shape (slower)"
+              labelClassName="text-xs font-medium text-ink-primary"
+              checked={betterShape}
+              disabled={isGenerating}
+              onCheckedChange={onBetterShapeChange}
+            />
+            <p className="mt-1.5 text-[11px] leading-snug text-ink-secondary">
+              {betterShape
+                ? "Adds a second AI for cleaner shape and hidden sides. About 2–3 minutes."
+                : "Quick: about 30 seconds. Turn on for a cleaner shape (about 2–3 minutes)."}
+            </p>
+          </div>
+        ) : null}
 
         {onPreviewForeground ? (
           <div className="rounded-[10px] border border-border-subtle bg-obsidian/55 p-3 space-y-2.5">

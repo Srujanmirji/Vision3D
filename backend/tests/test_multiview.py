@@ -109,3 +109,36 @@ def test_phone_link_sends_four_photos_to_the_desktop_session(tmp_path: Path) -> 
         client.cookies.update(owner_cookies)
         job = client.get(f"/v1/captures/{token}/job").json()["job_id"]
         assert job and terminal(client, job)["status"] == "succeeded"
+
+
+def test_better_shape_is_opt_in_per_photo_job(tmp_path: Path) -> None:
+    asked: list[bool] = []
+
+    async def runner(
+        provider: Provider, folder: Path, remove: bool, config: Settings, stage: Callable[[str], None]
+    ) -> MeshInfo:
+        asked.append((folder.parent / "better-shape").is_file())
+        colored_box(folder / "raw.glb")
+        return finish_mesh(folder / "raw.glb", folder / "model.glb", config.max_model, False)
+
+    image = {"image": ("p.jpg", photo(), "image/jpeg")}
+    with TestClient(create_app(Settings(data=tmp_path / "a", community_demo=True), runner)) as client:
+        refused = client.post(
+            "/v1/jobs", files=image, data={"allow_external_processing": "true", "better_shape": "true"}
+        )
+        assert refused.json()["error"]["code"] == "BETTER_SHAPE_UNAVAILABLE"
+
+    home = tmp_path / "hunyuan"
+    (home / "venv" / "bin").mkdir(parents=True)
+    (home / "venv" / "bin" / "python").touch()
+    (home / "Hunyuan3D-2").mkdir()
+    config = Settings(data=tmp_path / "b", hunyuan_home=home, community_demo=True)
+    with TestClient(create_app(config, runner)) as client:
+        assert client.get("/health").json()["better_shape"] is True
+        for wanted in ("false", "true"):
+            sent = client.post(
+                "/v1/jobs", files=image, data={"allow_external_processing": "true", "better_shape": wanted}
+            )
+            assert sent.status_code == 202, sent.text
+            assert terminal(client, sent.json()["job_id"])["status"] == "succeeded"
+    assert asked == [False, True]
