@@ -60,7 +60,7 @@ from .storage import Storage, share_id, utc
 
 COOKIE = "vision3d_session"
 Mode = Literal["auto", "round", "box"]
-LOCAL_KINDS = ("sf3d", "local", "round", "box", "scan", "import", "views")  # providers that keep photos on this machine
+LOCAL_KINDS = ("sf3d", "local", "round", "box", "scan", "import", "views", "improve")  # providers that keep photos on this machine
 GLB = "model/gltf-binary"
 SCAN_BODY_LIMIT = 200_000_000  # a full photo set; the browser shrinks each photo before upload
 DOWNLOAD: dict[int | str, dict[str, Any]] = {
@@ -155,6 +155,12 @@ def create_app(
 
     viewer = (
         Provider("views-local", "Hunyuan3D-2mv from four photos on this Mac", str(settings.hunyuan_home), "views", True)
+        if settings.hunyuan_home
+        else None
+    )
+
+    improver = (
+        Provider("improve-local", "Better shape for an existing model", str(settings.hunyuan_home), "improve", True)
         if settings.hunyuan_home
         else None
     )
@@ -560,6 +566,41 @@ def create_app(
         """Four-photo mode: one shape from front, left, back and right photos (front plus at least one more)."""
         views = {"front": front, "left": left, "back": back, "right": right}
         return JobCreated(job_id=await queue_views(request, key, views), status="queued")
+
+    @api.post(
+        "/v1/models/{model_id}/better-shape",
+        status_code=202,
+        tags=["Jobs"],
+        responses=api_errors(403, 404, 422, 429),
+    )
+    async def improve_model(request: Request, model_id: str, key: Owner) -> JobCreated:
+        """Re-run an existing one-photo model with the slower hybrid shape step. The result is a new model;
+        the original is unchanged."""
+        require_model(request, model_id, key)
+        if improver is None:
+            raise Failure("BETTER_SHAPE_UNAVAILABLE", "Better shape needs Hunyuan3D-2mini on the server's Mac.", 422)
+        store = storage(request)
+        info = store.original_info(model_id)
+        photo = store.photo_path(model_id)
+        if info.photo_camera is None or info.hybrid or info.multiview or not photo.is_file():
+            raise Failure("INVALID_REQUEST", "Only quick one-photo models made from a photo can be improved.", 422)
+        queue = jobs(request)
+        if len(queue.active) >= settings.queue_limit:
+            raise Failure("QUEUE_FULL", "The generation queue is full.", 429)
+        job_id = secrets.token_hex(16)
+        folder = store.work / job_id
+        folder.mkdir(mode=0o700)
+        try:
+            shutil.copy(store.path(model_id), folder / "base.glb")
+            shutil.copy(photo, folder / "photo.png")
+            (folder / "info.json").write_text(info.model_dump_json())
+            store.new_job(job_id, key)
+            queue.enqueue(job_id, key, (improver,), False)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        event("improve_queued", job_id=job_id)
+        return JobCreated(job_id=job_id, status="queued")
 
     importer = Provider("import", "Imported 3D file", "", "import", True)
 

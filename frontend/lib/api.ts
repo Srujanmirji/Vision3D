@@ -507,6 +507,13 @@ export async function createViewsJob(views: FourViews, signal?: AbortSignal): Pr
   return requestJson<JobCreatedResponse>("/v1/views", { method: "POST", body: formData, signal }, SCAN_UPLOAD_TIMEOUT_MS);
 }
 
+/** Re-run an existing quick one-photo model with the slower hybrid shape step; the result is a new model. */
+export async function improveModel(modelId: string, signal?: AbortSignal): Promise<JobCreatedResponse> {
+  return requestJson<JobCreatedResponse>(`/v1/models/${encodeURIComponent(modelId)}/better-shape`, {
+    method: "POST", signal,
+  });
+}
+
 /** Use an existing exact model (binary glTF) instead of reconstructing one. */
 export async function importModel(file: File, signal?: AbortSignal): Promise<JobCreatedResponse> {
   const formData = new FormData();

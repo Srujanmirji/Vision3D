@@ -53,6 +53,7 @@ ERRORS = {
     "CANCELLED": "Generation was cancelled.",
     "INTERRUPTED": "The backend shut down before generation finished.",
     "UNKNOWN_ERROR": "Generation failed because of an internal error.",
+    "SHAPE_NOT_IMPROVED": "The better shape did not match your photo closely enough. Your original model is unchanged.",
 }
 
 
@@ -439,6 +440,24 @@ async def views_runner(
     return await asyncio.to_thread(texture_views, folder, views, config.max_model)
 
 
+async def improve_runner(
+    provider: Provider,
+    folder: Path,
+    remove: bool,
+    config: Settings,
+    stage: Callable[[str], None],
+) -> MeshInfo:
+    """Better shape for an existing model: its posed GLB, photo and info were copied into the job folder."""
+    stage("refining_shape")
+    shutil.copy(folder.parent / "base.glb", folder / "model.glb")
+    shutil.copy(folder.parent / "photo.png", folder / "photo.png")
+    info = MeshInfo.model_validate_json((folder.parent / "info.json").read_text())
+    improved = await refine_shape(Path(provider.space), folder, info, folder.parent / SOURCE_NAME, None, config.max_model)
+    if improved.hybrid is None:
+        raise Failure("SHAPE_NOT_IMPROVED", ERRORS["SHAPE_NOT_IMPROVED"], 422)
+    return improved
+
+
 def texture_views(folder: Path, views: Path, limit: int) -> MeshInfo:
     shape = trimesh.load_scene(folder / "shape.glb", file_type="glb", process=False).to_mesh()
     built = texture_from_views(shape, load_photos(views))
@@ -475,6 +494,8 @@ async def subprocess_runner(
         return await scan_runner(provider, folder, remove, config, stage)
     if provider.kind == "views":
         return await views_runner(provider, folder, remove, config, stage)
+    if provider.kind == "improve":
+        return await improve_runner(provider, folder, remove, config, stage)
     if provider.kind == "import":
         stage("validating")
         return await asyncio.to_thread(import_model, folder.parent / "upload.glb", folder / "model.glb", config.max_model)

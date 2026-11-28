@@ -34,6 +34,7 @@ import {
   type ReviewedForeground,
 } from "@/lib/api";
 import { SAMPLE_MODEL } from "@/lib/sample";
+import { askToNotify, notifyDone } from "@/lib/notify";
 import { loadViewerPreferences } from "@/lib/preferences";
 import type { ValidatedImageInfo } from "@/lib/validation";
 
@@ -161,6 +162,7 @@ export function CreateWorkspace() {
         signal,
         pollingBudget.current
       );
+      notifyDone(job.status !== "failed");
       if (job.status === "failed") {
         setRetryJobId(null);
         setError(
@@ -318,6 +320,7 @@ export function CreateWorkspace() {
     setSuccessNotice(null);
     setJobStatus(null);
     setStage("processing");
+    if (health?.better_shape && mode === "auto" && betterShape) askToNotify();
     try {
       const provider = verifiedProviders.find((p) => p.id === selectedProvider);
       const job = await createJob(
@@ -409,6 +412,7 @@ export function CreateWorkspace() {
             onCancelJob={() => void handleCancelJob()}
             onTriggerUpload={() => fileInputRef.current?.click()}
             onModelChange={setActiveModel}
+            onImproveJob={health?.better_shape ? handlePhoneJob : undefined}
           />
 
           <div className="flex flex-col gap-4">

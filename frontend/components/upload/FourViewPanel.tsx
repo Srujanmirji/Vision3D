@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Camera, Smartphone } from "lucide-react";
 import { AlertBanner, Button } from "@/components/ui";
 import { createViewsJob, formatUserError, type FourViews } from "@/lib/api";
+import { askToNotify } from "@/lib/notify";
 import { FourViewPicker } from "./FourViewPicker";
 import { PhoneCaptureDialog } from "./PhoneCaptureDialog";
 
@@ -21,6 +22,7 @@ export function FourViewPanel({ disabled = false, onJob }: FourViewPanelProps) {
   const ready = Boolean(views.front) && count >= 2;
 
   async function submit() {
+    askToNotify();
     setBusy(true);
     setError(null);
     try {

@@ -5,6 +5,7 @@ import { Camera, RotateCcw } from "lucide-react";
 import { AlertBanner, Button, Checkbox } from "@/components/ui";
 import {
   formatUserError,
+  improveModel,
   savePlacement,
   type MeasuredAxis,
   type ModelAsset,
@@ -23,6 +24,7 @@ import {
   type Quaternion,
 } from "@/lib/placement";
 import { SizeControls, validateLengths, type SideLengths } from "./SizeControls";
+import { askToNotify } from "@/lib/notify";
 
 export interface SourceFidelityPanelProps {
   model: ModelAsset;
@@ -35,6 +37,8 @@ export interface SourceFidelityPanelProps {
   readAzimuth: () => number | null;
   showDimensions: boolean;
   onShowDimensionsChange: (on: boolean) => void;
+  /** Set when the server can re-run this model with the slower hybrid shape step. */
+  onImproveJob?: (jobId: string) => void;
 }
 
 const TURNS: readonly { label: string; axis: [number, number, number]; degrees: number }[] = [
@@ -61,6 +65,7 @@ export function SourceFidelityPanel({
   readAzimuth,
   showDimensions,
   onShowDimensionsChange,
+  onImproveJob,
 }: SourceFidelityPanelProps) {
   const opacityId = useId();
   const saved = model.placement ?? IDENTITY_PLACEMENT;
@@ -81,6 +86,23 @@ export function SourceFidelityPanel({
   const { errors, countError } = validateLengths(metres, stretch);
   const sizeError = Object.keys(errors).length > 0 || countError !== null;
   const textureMatch = model.texture_match;
+  const canImprove = Boolean(onImproveJob && model.photo_camera && !model.hybrid && !model.multiview);
+  const [improving, setImproving] = useState(false);
+  const [improveError, setImproveError] = useState<string | null>(null);
+
+  async function handleImprove() {
+    if (!onImproveJob) return;
+    askToNotify();
+    setImproving(true);
+    setImproveError(null);
+    try {
+      onImproveJob((await improveModel(model.id)).job_id);
+    } catch (failure) {
+      setImproveError(formatUserError(failure).message);
+    } finally {
+      setImproving(false);
+    }
+  }
   const turned = rotation.some((part, index) => part !== saved.rotation[index]);
 
   if (model.is_sample) return null;
@@ -204,6 +226,18 @@ export function SourceFidelityPanel({
         ) : null}
         {photoError ? <p className="text-xs text-red-300">{photoError}</p> : null}
 
+        {canImprove ? (
+          <div className="flex flex-col gap-2 rounded-[10px] border border-border-subtle bg-obsidian/55 p-3">
+            <p className="text-xs text-ink-secondary">
+              Made in quick mode. Improve the shape with a second AI for cleaner form and hidden sides. Takes about
+              2–3 minutes and saves a new model; this one stays.
+            </p>
+            <Button size="lg" variant="secondary" onClick={() => void handleImprove()} loading={improving}>
+              Improve shape
+            </Button>
+            {improveError ? <p className="text-xs text-red-300">{improveError}</p> : null}
+          </div>
+        ) : null}
         {model.multiview ? (
           <p className="text-xs text-ink-secondary">
             Built from {model.multiview.views.length} photos. They show{" "}
