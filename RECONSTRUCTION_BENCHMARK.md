@@ -43,7 +43,7 @@ Model load: SF3D not timed separately in this run (its seconds above are inferen
 - **TripoSR:** fastest (about 4 s) but the weakest shapes: crumpled armchair surfaces, extra legs, 40k–197k triangles that need decimation for mobile.
 - **Mobile:** SF3D 3.5k–40k triangles with one texture; Hunyuan 40k after its face reducer; TripoSR needs reduction.
 
-**Decision.** SF3D stays the production engine, because a shippable model needs both shape and colour and only SF3D provides a texture on this hardware. Hunyuan3D-2mini has the best measured geometry, so the recommended next step is a hybrid: Hunyuan shape, UV-unwrapped, textured by projecting the photo with an estimated camera and filling hidden sides from SF3D's colour. That needs (1) the owner's acceptance of Tencent's licence, which excludes EU, UK and South Korea users, (2) camera estimation and mesh registration work, and (3) a memory test on the client's 8 GB M1 Air. It was not integrated in this pass.
+**Decision.** SF3D stays the production engine, because a shippable model needs both shape and colour and only SF3D provides a texture on this hardware. Hunyuan3D-2mini has the best measured geometry, so the recommended next step is a hybrid: Hunyuan shape, UV-unwrapped, textured by projecting the photo with an estimated camera and filling hidden sides from SF3D's colour. That needs (1) the owner's acceptance of Tencent's licence, which excludes EU, UK and South Korea users, (2) camera estimation and mesh registration work, and (3) a memory test on the client's 8 GB M1 Air. Update: the owner accepted the licence and the hybrid is now implemented as an opt-in step; results in RECONSTRUCTION_QUALITY_REPORT.md.
 
 ## Earlier pipeline benchmark
 

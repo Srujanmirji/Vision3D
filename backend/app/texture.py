@@ -233,7 +233,12 @@ def _dilate(image: np.ndarray, known: np.ndarray, steps: int) -> np.ndarray:
 
 
 def refine(
-    mesh: trimesh.Trimesh, texture: Image.Image, cutout: Image.Image, source: Image.Image, camera: PhotoCamera
+    mesh: trimesh.Trimesh,
+    texture: Image.Image,
+    cutout: Image.Image,
+    source: Image.Image,
+    camera: PhotoCamera,
+    correct_colour: bool = True,
 ) -> tuple[Image.Image, TextureReport]:
     """Return the refined base-colour atlas. `cutout` is the framed RGBA the model saw; `source` is the same
     framing at equal or higher resolution, used for the projected colour."""
@@ -262,7 +267,9 @@ def refine(
     before = generated[rows, cols]
 
     fit = visible & (facing > FACING)
-    correct = MaterialGains.fit(before[fit], observed[fit]) if fit.sum() >= MIN_FIT_TEXELS else _identity
+    # A texture whose colours are already corrected (the hybrid's) only needs the projection.
+    fitted = correct_colour and fit.sum() >= MIN_FIT_TEXELS
+    correct = MaterialGains.fit(before[fit], observed[fit]) if fitted else _identity
 
     corrected = correct(before)
     weight = (np.clip((facing - GRAZING) / (FACING - GRAZING), 0, 1) * visible)[:, None]

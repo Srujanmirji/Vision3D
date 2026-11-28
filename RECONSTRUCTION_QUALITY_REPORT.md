@@ -25,6 +25,25 @@ Mean fabric colour (sRGB 0–255, hue 0.12–0.30, saturation > 0.35) at each st
 
 **Proof the colour fix works (prototype, `verification/quality/project_prototype.py`).** The prototype projects the framed source pixels onto the mesh from the known photo camera. A z-buffer handles occlusion, the cosine of the viewing angle weights each texel, and texels the photo does not see are left alone. It also fits a 3×4 colour transform in linear RGB from the generated texels to the observed texels where the surface faces the camera, and applies that transform to the whole atlas so hidden sides and UV gutters get the same correction. On the armchair, 32% of texels are observed. Mean absolute error on observed texels drops from 78.4 to 12.4 (sRGB 0–255) using the colour correction alone. The runtime is 1.9 s on CPU. See `root-cause-colour.jpg` and `projected-six-views.jpg`.
 
+## Hybrid shape (Hunyuan3D-2mini + photo/SF3D texture), 28 November 2026
+
+Opt-in (`LOCAL_HUNYUAN_HOME`; owner accepted the Tencent licence, which excludes the EU, UK and South Korea). After SF3D: Hunyuan shape → similarity registration onto the posed SF3D model → bounded photo-outline fit (±10°, ±20% per axis, penalised) → UV unwrap → colours from SF3D's corrected texture, photo projected where seen. Kept only if registration error ≤ 3.5% and the fitted outline IoU is within 0.06 of SF3D's; otherwise SF3D is kept. Real runs: `verification/quality/hybrid_regression.py`, sheets `verification/quality/<case>-hybrid.jpg`.
+
+| Case | SF3D IoU | Hybrid IoU (before → after fit) | Result |
+|---|---|---|---|
+| armchair | 0.988 | 0.870 → 0.931 | hybrid |
+| chair | 0.966 | 0.812 → 0.910 | hybrid |
+| shoe | 0.980 | 0.920 → 0.962 | hybrid |
+| sneaker | 0.992 | 0.907 → 0.953 | hybrid |
+| radio | 0.991 | 0.908 → 0.937 | hybrid |
+| suitcase | 0.986 | 0.945 → 0.960 | hybrid |
+| robot | 0.985 | 0.935 → 0.956 | hybrid |
+| bottle | 0.946 | 0.775 → 0.890 | hybrid (floor-blob cone from the mask remains) |
+| headphones | 0.944 | 0.599 → 0.683 | **rejected**, SF3D kept (Hunyuan filled the gap under the headband) |
+| toy | – | – | skipped (flat SF3D result) |
+
+Trade-off, stated plainly: the hybrid has much better hidden sides and structure (four clean chair legs, closed sneaker sole, radio feet, armchair proportions) but its visible outline is 2–6 points of IoU looser than SF3D's. Time on the M5: Hunyuan 78–95 s including model load, plus 16–42 s to align and texture, so a hybrid job takes about 2.5 min. Not measured on the 8 GB M1 Air.
+
 ## Source-guided texture and upright pose: regression results (28 November 2026)
 
 Real SF3D inference through the production path: `finish_mesh` → `match_photo` (`backend/app/jobs.py`). The script is `verification/quality/regression.py`; the six-view sheets are `verification/quality/<case>-compare.jpg` (framed source | SF3D as generated | refined), rendered unlit by `verification/quality/views.mjs`. Five inputs are real photographs; five are AI-generated product images (no physical object exists, so nothing about them is a physical measurement).

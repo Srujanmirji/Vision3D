@@ -204,6 +204,12 @@ export function SourceFidelityPanel({
         ) : null}
         {photoError ? <p className="text-xs text-red-300">{photoError}</p> : null}
 
+        {model.hybrid ? (
+          <p className="text-xs text-ink-secondary">
+            Shape by Hunyuan3D-2mini, aligned to the Stable Fast 3D model; colours from your photo and Stable Fast
+            3D.
+          </p>
+        ) : null}
         {textureMatch ? (
           <p className="text-xs text-ink-secondary">
             Colours come from your photo on the {Math.round(textureMatch.observed_fraction * 100)}% of the surface

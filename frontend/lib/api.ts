@@ -133,6 +133,8 @@ export interface ModelAsset {
   photo_url?: string | null;
   /** Set when the photo's own pixels were projected onto the texture. Hidden sides remain generated. */
   texture_match?: TextureMatch | null;
+  /** Set when the optional hybrid step replaced SF3D's shape with Hunyuan3D-2mini's. */
+  hybrid?: { registration_error: number; texture: TextureMatch } | null;
 }
 
 export interface TextureMatch {
@@ -576,6 +578,7 @@ export function jobStageLabel(stage?: string | null): string | undefined {
     case "retrying": return "Retrying the provider connection";
     case "downloading": return "Retrieving the generated mesh";
     case "validating": return "Validating the GLB and preparing the asset";
+    case "refining_shape": return "Refining the shape with Hunyuan3D-2mini (about 2 minutes)";
     default: return stage ?? undefined;
   }
 }

@@ -137,6 +137,15 @@ describe("compare with your photo", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/GLB download and AR link/);
   });
 
+  it("says when the shape came from the hybrid step", () => {
+    panel({
+      hybrid: { registration_error: 0.015, texture: { observed_fraction: 0.36, delta_e_before: 8.6, delta_e_after: 8.4 } },
+      texture_match: { observed_fraction: 0.36, delta_e_before: 8.6, delta_e_after: 8.4 },
+    });
+    expect(screen.getByText(/Shape by Hunyuan3D-2mini/)).toBeInTheDocument();
+    expect(screen.getByText(/on the 36% of the surface it shows/)).toBeInTheDocument();
+  });
+
   it("labels measured and estimated sides, and shows unmeasured models honestly", () => {
     panel({
       measured_dimensions_m: [0.85, 0.78, 0.8],

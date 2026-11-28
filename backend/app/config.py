@@ -13,6 +13,8 @@ class Settings:
     primary_space: str | None = None
     local_home: Path | None = None
     sf3d_home: Path | None = None
+    # Optional hybrid step: Hunyuan3D-2mini shape (Tencent licence, not for the EU, UK or South Korea).
+    hunyuan_home: Path | None = None
     scan_binary: Path | None = None
     community_demo: bool = False
     shape_fallback: bool = False
@@ -50,6 +52,12 @@ class Settings:
             (self.sf3d_home / "venv" / "bin" / "python").is_file() and (self.sf3d_home / "stable-fast-3d").is_dir()
         ):
             raise ValueError("LOCAL_SF3D_HOME must contain venv/ and stable-fast-3d/; run scripts/setup-local-sf3d.sh")
+        if self.hunyuan_home and not (
+            (self.hunyuan_home / "venv" / "bin" / "python").is_file() and (self.hunyuan_home / "Hunyuan3D-2").is_dir()
+        ):
+            raise ValueError(
+                "LOCAL_HUNYUAN_HOME must contain venv/ and Hunyuan3D-2/; run scripts/setup-local-hunyuan.sh"
+            )
         if self.scan_binary and not (self.scan_binary.is_file() and os.access(self.scan_binary, os.X_OK)):
             raise ValueError("LOCAL_SCAN_BINARY must be the executable built by scripts/setup-local-scan.sh")
         if self.primary_space and not re.fullmatch(r"[\w.-]+/[\w.-]+", self.primary_space, re.ASCII):
@@ -97,12 +105,14 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
+        hunyuan = Path(os.environ["LOCAL_HUNYUAN_HOME"]).expanduser() if os.getenv("LOCAL_HUNYUAN_HOME") else None
         return cls(
             data=Path(os.getenv("VISION3D_DATA_DIR", "data")),
             primary_space=os.getenv("TRIPOSR_SPACE") or None,
             local_home=Path(os.environ["LOCAL_TRIPOSR_HOME"]).expanduser() if os.getenv("LOCAL_TRIPOSR_HOME") else None,
             sf3d_home=Path(os.environ["LOCAL_SF3D_HOME"]).expanduser() if os.getenv("LOCAL_SF3D_HOME") else None,
             scan_binary=Path(os.environ["LOCAL_SCAN_BINARY"]).expanduser() if os.getenv("LOCAL_SCAN_BINARY") else None,
+            hunyuan_home=hunyuan,
             community_demo=os.getenv("VISION3D_COMMUNITY_DEMO") == "1",
             shape_fallback=os.getenv("VISION3D_SHAPE_FALLBACK") == "1",
             hf_token=os.getenv("HF_TOKEN") or None,
@@ -116,8 +126,9 @@ class Settings:
             trusted_proxy_ips=tuple(
                 ip.strip() for ip in os.getenv("TRUSTED_PROXY_IPS", "").split(",") if ip.strip()
             ),
-            deadline=float(os.getenv("JOB_TIMEOUT_SECONDS", "300")),
-            attempt_timeout=float(os.getenv("PROVIDER_TIMEOUT_SECONDS", "190")),
+            # The hybrid shape step adds Hunyuan (about 1.5 min on an M5) after SF3D, so its defaults are longer.
+            deadline=float(os.getenv("JOB_TIMEOUT_SECONDS", "600" if hunyuan else "300")),
+            attempt_timeout=float(os.getenv("PROVIDER_TIMEOUT_SECONDS", "480" if hunyuan else "190")),
             queue_limit=int(os.getenv("QUEUE_LIMIT", "5")),
             uploads_per_minute=int(os.getenv("UPLOADS_PER_MINUTE", "8")),
             retention_days=int(os.getenv("RETENTION_DAYS", "7")),

@@ -10,6 +10,8 @@ Mark tasks complete only after verification.
 - [x] Size: mm/cm/m/in, any of width/height/depth measured, optional independent stretch, measured vs estimated labels, dimension labels in the viewer, reset. Shared through the placed GLB to viewer, download, USDZ (converted from it) and AR.
 - [x] Sharing: native share sheet, visible copy failure with selectable link, list and revoke live links by id, measured size on the public page. Tested without owner cookies.
 - [x] Benchmark SF3D, TripoSR and Hunyuan3D-2mini (shape) on identical cutouts; TRELLIS and SPAR3D assessed (NVIDIA-only / gated). See RECONSTRUCTION_BENCHMARK.md.
+- [x] Hybrid shape step (opt-in, licence accepted): Hunyuan3D-2mini shape registered and outline-fitted to SF3D, textured from photo and SF3D, gated against SF3D's outline. 8 of 9 regression cases accepted; headphones rejected.
+- [ ] Measure the hybrid on the client's 8 GB M1 Air before enabling it there.
 - [ ] Owner decision: request SPAR3D access on Hugging Face if it should be benchmarked.
 - [ ] Physical AR on iPhone and Android with a measured object.
 - [ ] Deploy to the live backend after approval; regenerate existing models to get the new texture and pose.

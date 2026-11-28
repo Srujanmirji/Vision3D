@@ -16,16 +16,19 @@ from PIL import Image
 
 from .config import Settings
 from .fidelity import SF3D_CAMERA, compare
+from .hybrid import build as build_hybrid
 from .images import SOURCE_NAME
 from .mesh import MAX_TRIANGLES, finish_mesh, load_mesh
 from .placement import move_camera, write_placed
 from .pose import FLAT_LIMIT, canonical_pose, flatness
 from .providers import (
+    HUNYUAN_SCRIPT,
     LOCAL_MESH_RESOLUTION,
     LOCAL_SCRIPTS,
     LOCAL_TEXTURE_RESOLUTION,
     SF3D_SCRIPT,
     Provider,
+    hunyuan_env,
     local_env,
     sf3d_env,
 )
@@ -35,6 +38,7 @@ from .storage import Storage
 from .texture import TextureReport, refine, replace_base_colour
 
 logger = logging.getLogger("uvicorn.error")
+HUNYUAN_TIMEOUT = 300
 ERRORS = {
     "PROVIDER_UNAVAILABLE": "The generation provider is unavailable.",
     "QUOTA_EXCEEDED": "The generation provider has no quota available.",
@@ -237,9 +241,58 @@ async def sf3d_runner(
     stage("validating")
     info = await asyncio.to_thread(finish_mesh, raw, folder / "model.glb", config.max_model, False)
     frame = reply.get("frame")
+    crop = frame if isinstance(frame, list) else None
     source = folder.parent / SOURCE_NAME
-    return await asyncio.to_thread(
-        match_photo, info, folder / "model.glb", photo, source, frame if isinstance(frame, list) else None
+    info = await asyncio.to_thread(match_photo, info, folder / "model.glb", photo, source, crop)
+    flat = info.fidelity is not None and "flat_reconstruction" in info.fidelity.flags
+    if config.hunyuan_home and info.photo_camera and not flat:
+        stage("refining_shape")
+        info = await refine_shape(config.hunyuan_home, folder, info, source, crop, config.max_model)
+    return info
+
+
+async def refine_shape(
+    home: Path, folder: Path, info: MeshInfo, source: Path, frame: list[int] | None, limit: int
+) -> MeshInfo:
+    """Optional hybrid step: Hunyuan3D-2mini's shape, coloured from the photo and SF3D. Any failure or a shape
+    that disagrees with SF3D's keeps the SF3D model."""
+    # One model in memory at a time (8 GB Macs); the next photo job reloads SF3D.
+    await WARM.stop()
+    command = [str(home / "venv" / "bin" / "python"), str(HUNYUAN_SCRIPT), str(folder / "photo.png")]
+    try:
+        async with asyncio.timeout(HUNYUAN_TIMEOUT):
+            await run_step([*command, str(folder / "shape.glb")], hunyuan_env(home), "Hunyuan3D-2mini failed.")
+    except (Failure, TimeoutError, OSError) as exc:
+        event("hybrid_skipped", reason=type(exc).__name__)
+        return info
+    return await asyncio.to_thread(apply_hybrid, info, folder, source, frame, limit)
+
+
+def apply_hybrid(info: MeshInfo, folder: Path, source: Path, frame: list[int] | None, limit: int) -> MeshInfo:
+    camera = info.photo_camera
+    if camera is None:
+        return info
+    try:
+        coloured = trimesh.load_scene(folder / "model.glb", file_type="glb", process=False).to_mesh()
+        shape = trimesh.load_scene(folder / "shape.glb", file_type="glb", process=False).to_mesh()
+        with Image.open(folder / "photo.png") as image:
+            cutout = image.convert("RGBA")
+        hires = framed_source(source, frame, cutout.width) or cutout.convert("RGB")
+        baseline = info.fidelity.silhouette_iou if info.fidelity else 0.0
+        built = build_hybrid(shape, coloured, cutout, hires, camera, baseline)
+        if built is None:
+            event("hybrid_rejected", reason="shape_or_outline")
+            return info
+        mesh, report = built
+        mesh.export(folder / "hybrid-raw.glb")
+        hybrid = finish_mesh(folder / "hybrid-raw.glb", folder / "hybrid.glb", limit, False)
+        fidelity = compare(load_mesh(folder / "hybrid.glb"), cutout.getchannel("A"), camera)
+    except Exception as exc:  # noqa: BLE001 - never lose a valid model over an enhancement
+        event("hybrid_skipped", reason=type(exc).__name__)
+        return info
+    (folder / "hybrid.glb").replace(folder / "model.glb")
+    return hybrid.model_copy(
+        update={"photo_camera": camera, "fidelity": fidelity, "texture_match": report.texture, "hybrid": report}
     )
 
 

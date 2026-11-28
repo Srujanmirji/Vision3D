@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from .fidelity import Fidelity, PhotoCamera
+from .hybrid import HybridReport
 from .placement import Axis, Placement, Unit
 from .texture import TextureReport
 
@@ -56,6 +57,8 @@ class MeshInfo(BaseModel):
     fidelity: Fidelity | None = None
     # Set when the photo's own pixels were projected onto the texture; hidden sides remain generated.
     texture_match: TextureReport | None = None
+    # Set when the optional hybrid step replaced SF3D's shape with Hunyuan3D-2mini's.
+    hybrid: HybridReport | None = None
 
 
 class Model(MeshInfo):
