@@ -127,8 +127,8 @@ class Settings:
                 ip.strip() for ip in os.getenv("TRUSTED_PROXY_IPS", "").split(",") if ip.strip()
             ),
             # The hybrid shape step adds Hunyuan (about 1.5 min on an M5) after SF3D, so its defaults are longer.
-            deadline=float(os.getenv("JOB_TIMEOUT_SECONDS", "600" if hunyuan else "300")),
-            attempt_timeout=float(os.getenv("PROVIDER_TIMEOUT_SECONDS", "480" if hunyuan else "190")),
+            deadline=float(os.getenv("JOB_TIMEOUT_SECONDS", "1080" if hunyuan else "300")),
+            attempt_timeout=float(os.getenv("PROVIDER_TIMEOUT_SECONDS", "960" if hunyuan else "190")),
             queue_limit=int(os.getenv("QUEUE_LIMIT", "5")),
             uploads_per_minute=int(os.getenv("UPLOADS_PER_MINUTE", "8")),
             retention_days=int(os.getenv("RETENTION_DAYS", "7")),

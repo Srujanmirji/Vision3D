@@ -41,7 +41,7 @@ from .texture import TextureReport, refine, replace_base_colour
 
 logger = logging.getLogger("uvicorn.error")
 HUNYUAN_TIMEOUT = 300
-VIEWS_TIMEOUT = 420
+VIEWS_TIMEOUT = 900  # Hunyuan3D-2mv took 5-7 min on a 16 GB M5 under memory pressure
 ERRORS = {
     "PROVIDER_UNAVAILABLE": "The generation provider is unavailable.",
     "QUOTA_EXCEEDED": "The generation provider has no quota available.",
