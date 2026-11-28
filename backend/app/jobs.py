@@ -10,25 +10,35 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
+import numpy as np
+import trimesh
 from PIL import Image
 
 from .config import Settings
 from .fidelity import SF3D_CAMERA, compare
+from .hybrid import build as build_hybrid
+from .images import SOURCE_NAME
 from .mesh import MAX_TRIANGLES, finish_mesh, load_mesh
+from .placement import move_camera, write_placed
+from .pose import FLAT_LIMIT, canonical_pose, flatness
 from .providers import (
+    HUNYUAN_SCRIPT,
     LOCAL_MESH_RESOLUTION,
     LOCAL_SCRIPTS,
     LOCAL_TEXTURE_RESOLUTION,
     SF3D_SCRIPT,
     Provider,
+    hunyuan_env,
     local_env,
     sf3d_env,
 )
 from .scan import SCAN_DETAIL, scan_to_glb
 from .schemas import Failure, InferenceHealth, MeshInfo
 from .storage import Storage
+from .texture import TextureReport, refine, replace_base_colour
 
 logger = logging.getLogger("uvicorn.error")
+HUNYUAN_TIMEOUT = 300
 ERRORS = {
     "PROVIDER_UNAVAILABLE": "The generation provider is unavailable.",
     "QUOTA_EXCEEDED": "The generation provider has no quota available.",
@@ -148,7 +158,9 @@ class WarmModel:
             raise Failure("TRANSIENT_PROVIDER_ERROR", "The local worker sent an invalid reply.", 503)
         return reply
 
-    async def reconstruct(self, command: tuple[str, ...], env: dict[str, str], request: dict[str, object]) -> None:
+    async def reconstruct(
+        self, command: tuple[str, ...], env: dict[str, str], request: dict[str, object]
+    ) -> dict[str, object]:
         process = await self.start(command, env)
         assert process.stdin is not None and process.stdout is not None
         answered = False
@@ -164,6 +176,7 @@ class WarmModel:
                 await self.stop()
         if reply.get("ok") is not True:
             raise Failure("PROVIDER_UNAVAILABLE", "The local 3D model failed on this photo.", 503)
+        return reply
 
     async def stop(self) -> None:
         self.forget_foreign()
@@ -219,28 +232,160 @@ async def sf3d_runner(
     command = (str(home / "venv" / "bin" / "python"), str(SF3D_SCRIPT), "--serve")
     photo = folder / "photo.png"
     request = {
-        "input": str(folder.parent / "input.png"), "output": str(raw), "remove": remove, "photo": str(photo)
+        "input": str(folder.parent / "input.png"),
+        "output": str(raw),
+        "remove": remove,
+        "photo": str(photo),
     }
-    await WARM.reconstruct(command, sf3d_env(home), request)
+    reply = await WARM.reconstruct(command, sf3d_env(home), request)
     stage("validating")
     info = await asyncio.to_thread(finish_mesh, raw, folder / "model.glb", config.max_model, False)
-    return await asyncio.to_thread(compare_with_photo, info, folder / "model.glb", photo)
+    frame = reply.get("frame")
+    crop = frame if isinstance(frame, list) else None
+    source = folder.parent / SOURCE_NAME
+    info = await asyncio.to_thread(match_photo, info, folder / "model.glb", photo, source, crop)
+    flat = info.fidelity is not None and "flat_reconstruction" in info.fidelity.flags
+    if config.hunyuan_home and info.photo_camera and not flat:
+        stage("refining_shape")
+        info = await refine_shape(config.hunyuan_home, folder, info, source, crop, config.max_model)
+    return info
 
 
-def compare_with_photo(info: MeshInfo, model: Path, photo: Path) -> MeshInfo:
-    """Attach the photo camera and comparison when SF3D saw a framed cutout; otherwise drop the photo."""
+async def refine_shape(
+    home: Path, folder: Path, info: MeshInfo, source: Path, frame: list[int] | None, limit: int
+) -> MeshInfo:
+    """Optional hybrid step: Hunyuan3D-2mini's shape, coloured from the photo and SF3D. Any failure or a shape
+    that disagrees with SF3D's keeps the SF3D model."""
+    # One model in memory at a time (8 GB Macs); the next photo job reloads SF3D.
+    await WARM.stop()
+    command = [str(home / "venv" / "bin" / "python"), str(HUNYUAN_SCRIPT), str(folder / "photo.png")]
+    try:
+        async with asyncio.timeout(HUNYUAN_TIMEOUT):
+            await run_step([*command, str(folder / "shape.glb")], hunyuan_env(home), "Hunyuan3D-2mini failed.")
+    except (Failure, TimeoutError, OSError) as exc:
+        event("hybrid_skipped", reason=type(exc).__name__)
+        return info
+    return await asyncio.to_thread(apply_hybrid, info, folder, source, frame, limit)
+
+
+def apply_hybrid(info: MeshInfo, folder: Path, source: Path, frame: list[int] | None, limit: int) -> MeshInfo:
+    camera = info.photo_camera
+    if camera is None:
+        return info
+    try:
+        coloured = trimesh.load_scene(folder / "model.glb", file_type="glb", process=False).to_mesh()
+        shape = trimesh.load_scene(folder / "shape.glb", file_type="glb", process=False).to_mesh()
+        with Image.open(folder / "photo.png") as image:
+            cutout = image.convert("RGBA")
+        hires = framed_source(source, frame, cutout.width) or cutout.convert("RGB")
+        baseline = info.fidelity.silhouette_iou if info.fidelity else 0.0
+        built = build_hybrid(shape, coloured, cutout, hires, camera, baseline)
+        if built is None:
+            event("hybrid_rejected", reason="shape_or_outline")
+            return info
+        mesh, report = built
+        mesh.export(folder / "hybrid-raw.glb")
+        hybrid = finish_mesh(folder / "hybrid-raw.glb", folder / "hybrid.glb", limit, False)
+        fidelity = compare(load_mesh(folder / "hybrid.glb"), cutout.getchannel("A"), camera)
+    except Exception as exc:  # noqa: BLE001 - never lose a valid model over an enhancement
+        event("hybrid_skipped", reason=type(exc).__name__)
+        return info
+    (folder / "hybrid.glb").replace(folder / "model.glb")
+    return hybrid.model_copy(
+        update={"photo_camera": camera, "fidelity": fidelity, "texture_match": report.texture, "hybrid": report}
+    )
+
+
+FLAT_ADVICE = (
+    "The model came out almost flat, so it is not a usable 3D shape. Retake the photo with the object alone, "
+    "in focus, on a plain background, or use Scan mode."
+)
+
+
+def framed_source(source: Path, frame: list[int] | None, size: int) -> Image.Image | None:
+    """The worker's framing crop (in input.png pixels) cut from the higher-resolution copy of the upload."""
+    worker_input = source.with_name("input.png")
+    if frame is None or len(frame) != 3 or not source.is_file() or not worker_input.is_file():
+        return None
+    with Image.open(worker_input) as small:
+        input_edge = max(small.size)
+    with Image.open(source) as image:
+        scale = max(image.size) / input_edge
+        left, top, side = (round(value * scale) for value in frame)
+        crop = image.convert("RGB").crop((left, top, left + side, top + side))
+    return crop if crop.width >= size else None
+
+
+def project_photo(
+    info: MeshInfo, model: Path, cutout: Image.Image, source: Path, frame: list[int] | None
+) -> TextureReport | None:
+    """Photo colour onto the texture. An enhancement only: any failure keeps SF3D's texture and is logged."""
+    if info.appearance not in ("baked_texture", "native_texture"):
+        return None
+    try:
+        textured = trimesh.load_scene(model, file_type="glb", process=False).to_mesh()
+        base = getattr(textured.visual.material, "baseColorTexture", None)
+        if base is None or getattr(textured.visual, "uv", None) is None:
+            return None
+        hires = framed_source(source, frame, cutout.width) or cutout.convert("RGB")
+        atlas, report = refine(textured, base, cutout, hires, SF3D_CAMERA)
+        replace_base_colour(model, atlas)
+        return report
+    except Exception as exc:  # noqa: BLE001 - never lose a valid model over an enhancement
+        event("texture_match_skipped", reason=type(exc).__name__)
+        return None
+
+
+def stand_upright(model: Path) -> tuple[np.ndarray, bool]:
+    """Pose the model upright facing +Z. Returns the transform applied and whether the result is flat
+    (left as generated). A pose failure keeps the model as generated and is logged."""
+    mesh = load_mesh(model)
+    if flatness(mesh) < FLAT_LIMIT:
+        return np.eye(4), True
+    try:
+        transform = canonical_pose(mesh, SF3D_CAMERA)
+        write_placed(model, model, transform)
+        return transform, False
+    except Exception as exc:  # noqa: BLE001 - never lose a valid model over an enhancement
+        event("upright_pose_skipped", reason=type(exc).__name__)
+        return np.eye(4), False
+
+
+def match_photo(info: MeshInfo, model: Path, photo: Path, source: Path, frame: list[int] | None) -> MeshInfo:
+    """For a framed SF3D cutout: project the photo onto the texture, stand the model upright facing +Z, and
+    attach the moved photo camera and the comparison. Without a framed cutout, drop the photo."""
     try:
         with Image.open(photo) as image:
             framed = image.width == image.height and image.mode == "RGBA"
-            alpha = image.getchannel("A") if framed else None
-        if alpha is None or alpha.getextrema()[0] == 255:
+            cutout = image.convert("RGBA") if framed else None
+        if cutout is None or cutout.getchannel("A").getextrema()[0] == 255:
             raise ValueError("SF3D did not receive a framed cutout")
-        fidelity = compare(load_mesh(model), alpha)
-    except (OSError, ValueError) as exc:
+        report = project_photo(info, model, cutout, source, frame)
+        transform, flat = stand_upright(model)
+        camera = move_camera(SF3D_CAMERA, transform)
+        posed = load_mesh(model)
+        fidelity = compare(posed, cutout.getchannel("A"), camera)
+        if flat:
+            # A near-flat result has no reliable base to stand on; keep it as SF3D framed it and say why.
+            update = {
+                "flags": [*fidelity.flags, "flat_reconstruction"],
+                "advice": [*fidelity.advice, FLAT_ADVICE],
+            }
+            fidelity = fidelity.model_copy(update=update)
+    except (OSError, ValueError, KeyError) as exc:
         event("photo_comparison_skipped", reason=type(exc).__name__)
         photo.unlink(missing_ok=True)
         return info
-    return info.model_copy(update={"photo_camera": SF3D_CAMERA, "fidelity": fidelity})
+    extent = posed.bounds[1] - posed.bounds[0]
+    return info.model_copy(
+        update={
+            "photo_camera": camera,
+            "fidelity": fidelity,
+            "texture_match": report,
+            "bounds_extent": (float(extent[0]), float(extent[1]), float(extent[2])),
+            "byte_size": model.stat().st_size,
+        }
+    )
 
 
 async def scan_runner(

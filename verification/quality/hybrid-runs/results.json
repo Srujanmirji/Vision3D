@@ -1,0 +1,149 @@
+{
+  "chair": {
+    "hunyuan_seconds_with_load": null,
+    "sf3d_silhouette_iou": 0.966,
+    "bake_seconds": 25.2,
+    "hybrid": {
+      "registration_error": 0.017,
+      "outline_iou_before_fit": 0.812,
+      "outline_iou": 0.91,
+      "texture": {
+        "observed_fraction": 0.29,
+        "delta_e_before": 7.9,
+        "delta_e_after": 7.9
+      }
+    },
+    "silhouette_iou": 0.909,
+    "triangles": 40000
+  },
+  "shoe": {
+    "hunyuan_seconds_with_load": null,
+    "sf3d_silhouette_iou": 0.98,
+    "bake_seconds": 39.0,
+    "hybrid": {
+      "registration_error": 0.0164,
+      "outline_iou_before_fit": 0.92,
+      "outline_iou": 0.962,
+      "texture": {
+        "observed_fraction": 0.192,
+        "delta_e_before": 12.7,
+        "delta_e_after": 12.7
+      }
+    },
+    "silhouette_iou": 0.957,
+    "triangles": 40000
+  },
+  "bottle": {
+    "hunyuan_seconds_with_load": null,
+    "sf3d_silhouette_iou": 0.946,
+    "bake_seconds": 18.7,
+    "hybrid": {
+      "registration_error": 0.0199,
+      "outline_iou_before_fit": 0.775,
+      "outline_iou": 0.89,
+      "texture": {
+        "observed_fraction": 0.26,
+        "delta_e_before": 4.4,
+        "delta_e_after": 4.4
+      }
+    },
+    "silhouette_iou": 0.884,
+    "triangles": 40000
+  },
+  "toy": {
+    "skipped": "flat SF3D result"
+  },
+  "headphones": {
+    "hunyuan_seconds_with_load": null,
+    "sf3d_silhouette_iou": 0.944,
+    "bake_seconds": 4.0,
+    "hybrid": null,
+    "silhouette_iou": 0.944,
+    "triangles": 0
+  },
+  "armchair": {
+    "hunyuan_seconds_with_load": null,
+    "sf3d_silhouette_iou": 0.988,
+    "bake_seconds": 19.8,
+    "hybrid": {
+      "registration_error": 0.015,
+      "outline_iou_before_fit": 0.87,
+      "outline_iou": 0.931,
+      "texture": {
+        "observed_fraction": 0.358,
+        "delta_e_before": 9.1,
+        "delta_e_after": 9.1
+      }
+    },
+    "silhouette_iou": 0.928,
+    "triangles": 40000
+  },
+  "radio": {
+    "hunyuan_seconds_with_load": null,
+    "sf3d_silhouette_iou": 0.991,
+    "bake_seconds": 22.9,
+    "hybrid": {
+      "registration_error": 0.016,
+      "outline_iou_before_fit": 0.908,
+      "outline_iou": 0.937,
+      "texture": {
+        "observed_fraction": 0.244,
+        "delta_e_before": 18.7,
+        "delta_e_after": 18.7
+      }
+    },
+    "silhouette_iou": 0.932,
+    "triangles": 40000
+  },
+  "sneaker": {
+    "hunyuan_seconds_with_load": null,
+    "sf3d_silhouette_iou": 0.992,
+    "bake_seconds": 36.7,
+    "hybrid": {
+      "registration_error": 0.0173,
+      "outline_iou_before_fit": 0.907,
+      "outline_iou": 0.953,
+      "texture": {
+        "observed_fraction": 0.215,
+        "delta_e_before": 6.3,
+        "delta_e_after": 6.3
+      }
+    },
+    "silhouette_iou": 0.95,
+    "triangles": 40000
+  },
+  "suitcase": {
+    "hunyuan_seconds_with_load": null,
+    "sf3d_silhouette_iou": 0.986,
+    "bake_seconds": 17.1,
+    "hybrid": {
+      "registration_error": 0.011,
+      "outline_iou_before_fit": 0.945,
+      "outline_iou": 0.96,
+      "texture": {
+        "observed_fraction": 0.314,
+        "delta_e_before": 6.1,
+        "delta_e_after": 6.1
+      }
+    },
+    "silhouette_iou": 0.955,
+    "triangles": 40000
+  },
+  "robot": {
+    "hunyuan_seconds_with_load": null,
+    "sf3d_silhouette_iou": 0.985,
+    "bake_seconds": 15.7,
+    "hybrid": {
+      "registration_error": 0.0109,
+      "outline_iou_before_fit": 0.935,
+      "outline_iou": 0.956,
+      "texture": {
+        "observed_fraction": 0.317,
+        "delta_e_before": 8.7,
+        "delta_e_after": 8.7
+      }
+    },
+    "silhouette_iou": 0.953,
+    "triangles": 40000
+  }
+}

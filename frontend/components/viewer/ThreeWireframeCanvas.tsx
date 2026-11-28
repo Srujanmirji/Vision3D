@@ -14,7 +14,7 @@ import {
   type RuntimeMeshMetadata,
 } from "./viewerTypes";
 
-export type ThreeInspectionMode = "geometry" | "wireframe";
+export type ThreeInspectionMode = "geometry" | "wireframe" | "unlit";
 
 export interface ThreeWireframeCanvasProps {
   src: string;
@@ -109,6 +109,7 @@ export function ThreeWireframeCanvas({
     wires: THREE.Mesh[];
     occluderMat: THREE.MeshStandardMaterial;
     clayMat: THREE.MeshStandardMaterial;
+    unlitMats: THREE.MeshBasicMaterial[];
   } | null>(null);
   const framingRef = useRef<{ radius: number; centerY: number }>({
     radius: 2.35,
@@ -330,6 +331,7 @@ export function ThreeWireframeCanvas({
 
             const solids: THREE.Mesh[] = [];
             const wireClones: THREE.Mesh[] = [];
+            const unlitMats: THREE.MeshBasicMaterial[] = [];
 
             rawRoot.traverse((obj) => {
               if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
@@ -364,23 +366,33 @@ export function ThreeWireframeCanvas({
 
               obj.castShadow = true;
               obj.receiveShadow = modeRef.current === "geometry";
+              // Unlit inspection: the stored base colour exactly, with no lights or tone mapping.
+              const base = origMats[0] as THREE.MeshStandardMaterial | undefined;
+              const unlit = new THREE.MeshBasicMaterial({
+                map: base?.map ?? null,
+                color: base?.color ? base.color.clone() : new THREE.Color(0xffffff),
+                vertexColors: Boolean(geom.getAttribute("color")),
+                side: base?.side ?? THREE.FrontSide,
+              });
+              unlitMats.push(unlit);
               for (const m of origMats) {
                 if (!m) continue;
                 for (const val of Object.values(m)) {
-                  if (val instanceof THREE.Texture) val.dispose();
+                  if (val instanceof THREE.Texture && val !== unlit.map) val.dispose();
                 }
                 m.dispose();
               }
 
               const isGeometry = modeRef.current === "geometry";
-              obj.material = isGeometry ? clayMat : occluderMat;
+              const isUnlit = modeRef.current === "unlit";
+              obj.material = isUnlit ? unlit : isGeometry ? clayMat : occluderMat;
               solids.push(obj);
 
               const overlay = new THREE.Mesh(geom, wireMat);
               overlay.position.copy(obj.position);
               overlay.rotation.copy(obj.rotation);
               overlay.scale.copy(obj.scale);
-              overlay.visible = !isGeometry;
+              overlay.visible = modeRef.current === "wireframe";
               overlay.matrixAutoUpdate = obj.matrixAutoUpdate;
               if (!obj.matrixAutoUpdate) {
                 overlay.matrix.copy(obj.matrix);
@@ -396,7 +408,10 @@ export function ThreeWireframeCanvas({
               wires: wireClones,
               occluderMat,
               clayMat,
+              unlitMats,
             };
+            renderer.toneMapping =
+              modeRef.current === "unlit" ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
 
             // Normalize model scale to ~1.48 units max dimension for balanced studio framing
             const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z, 1e-4);
@@ -490,6 +505,10 @@ export function ThreeWireframeCanvas({
       cameraRef.current = null;
       rendererRef.current = null;
       lightsRef.current = null;
+      for (const unlit of meshesRef.current?.unlitMats ?? []) {
+        unlit.map?.dispose();
+        unlit.dispose();
+      }
       meshesRef.current = null;
       disposeObjectTree(scene);
       occluderMat.dispose();
@@ -512,12 +531,16 @@ export function ThreeWireframeCanvas({
     }
     if (!group) return;
     const isGeometry = mode === "geometry";
-    for (const solid of group.solids) {
-      solid.material = isGeometry ? group.clayMat : group.occluderMat;
+    group.solids.forEach((solid, index) => {
+      solid.material =
+        mode === "unlit" ? (group.unlitMats[index] ?? group.occluderMat) : isGeometry ? group.clayMat : group.occluderMat;
       solid.receiveShadow = isGeometry;
-    }
+    });
     for (const wire of group.wires) {
-      wire.visible = !isGeometry;
+      wire.visible = mode === "wireframe";
+    }
+    if (renderer) {
+      renderer.toneMapping = mode === "unlit" ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     }
   }, [mode, alt]);
 

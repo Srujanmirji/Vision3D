@@ -1,12 +1,47 @@
-import type { ModelAsset, PhotoCamera, Placement } from "@/lib/api";
+import type { MeasuredAxis, ModelAsset, PhotoCamera, Placement, SizeUnit } from "@/lib/api";
 
 export type Quaternion = [number, number, number, number];
 
 export const IDENTITY_PLACEMENT: Placement = {
   rotation: [0, 0, 0, 1],
   on_floor: false,
-  measurement: null,
+  measurements: [],
+  stretch: false,
+  unit: "cm",
 };
+
+export const SIZE_UNITS: readonly { value: SizeUnit; label: string; metres: number }[] = [
+  { value: "mm", label: "Millimetres", metres: 0.001 },
+  { value: "cm", label: "Centimetres", metres: 0.01 },
+  { value: "m", label: "Metres", metres: 1 },
+  { value: "in", label: "Inches", metres: 0.0254 },
+];
+
+export const AXES: readonly MeasuredAxis[] = ["width", "height", "depth"];
+
+function unitMetres(unit: SizeUnit): number {
+  return SIZE_UNITS.find((entry) => entry.value === unit)?.metres ?? 0.01;
+}
+
+/** A length in metres shown in `unit`, e.g. "28.5 cm", "1.25 m", "11.2 in". */
+export function formatLength(metres: number, unit: SizeUnit): string {
+  const value = metres / unitMetres(unit);
+  const digits = unit === "mm" ? 0 : unit === "m" ? 3 : value < 10 ? 2 : 1;
+  return `${Number(value.toFixed(digits))} ${unit}`;
+}
+
+/** A typed length in `unit` as metres, or null when blank. NaN when it is not a usable number. */
+export function parseLength(text: string, unit: SizeUnit): number | null {
+  const trimmed = text.trim().replace(",", ".");
+  if (trimmed === "") return null;
+  const value = Number(trimmed);
+  return Number.isFinite(value) && value > 0 ? value * unitMetres(unit) : Number.NaN;
+}
+
+/** The input text for a saved length in `unit`. */
+export function lengthText(metres: number, unit: SizeUnit): string {
+  return String(Number((metres / unitMetres(unit)).toPrecision(6)));
+}
 
 /** Rotation of `degrees` about a unit axis, as x, y, z, w. */
 export function axisAngle(axis: [number, number, number], degrees: number): Quaternion {
@@ -81,6 +116,16 @@ export function servedGlbUrl(model: ModelAsset): string {
   return `${model.glb_url}${separator}placement=${encodeURIComponent(JSON.stringify(model.placement))}`;
 }
 
-export function formatCentimetres(metres: number): string {
-  return `${(metres * 100).toFixed(metres < 0.1 ? 1 : 0)} cm`;
+/** One line for a shared link: measured sides as measured, the rest marked as estimates, or no size at all. */
+export function sharedSizeText(
+  measured: [number, number, number] | null,
+  measuredAxes: readonly MeasuredAxis[],
+  unit: SizeUnit,
+): string {
+  if (!measured) return "Size not measured by the owner, so AR size is an estimate.";
+  const sides = AXES.map((axis, index) => {
+    const text = formatLength(measured[index]!, unit);
+    return `${axis} ${measuredAxes.includes(axis) ? text : `≈ ${text} (estimated)`}`;
+  });
+  return `Size: ${sides.join(" · ")}`;
 }

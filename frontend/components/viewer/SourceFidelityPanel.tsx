@@ -1,24 +1,28 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Camera, RotateCcw, Ruler } from "lucide-react";
-import { AlertBanner, Button, Checkbox, Select, TextInput } from "@/components/ui";
+import { Camera, RotateCcw } from "lucide-react";
+import { AlertBanner, Button, Checkbox } from "@/components/ui";
 import {
   formatUserError,
   savePlacement,
   type MeasuredAxis,
   type ModelAsset,
   type Placement,
+  type SizeUnit,
 } from "@/lib/api";
 import {
+  AXES,
   IDENTITY_PLACEMENT,
   axisAngle,
-  formatCentimetres,
+  lengthText,
   multiply,
+  parseLength,
   photoCameraRolled,
   setFrontFromView,
   type Quaternion,
 } from "@/lib/placement";
+import { SizeControls, validateLengths, type SideLengths } from "./SizeControls";
 
 export interface SourceFidelityPanelProps {
   model: ModelAsset;
@@ -29,13 +33,9 @@ export interface SourceFidelityPanelProps {
   onOverlayOpacityChange: (opacity: number) => void;
   onModelChange: (model: ModelAsset) => void;
   readAzimuth: () => number | null;
+  showDimensions: boolean;
+  onShowDimensionsChange: (on: boolean) => void;
 }
-
-const AXIS_OPTIONS = [
-  { value: "height", label: "Height" },
-  { value: "width", label: "Width" },
-  { value: "depth", label: "Depth" },
-];
 
 const TURNS: readonly { label: string; axis: [number, number, number]; degrees: number }[] = [
   { label: "Tip forward", axis: [1, 0, 0], degrees: 90 },
@@ -44,7 +44,11 @@ const TURNS: readonly { label: string; axis: [number, number, number]; degrees: 
   { label: "Roll right", axis: [0, 0, 1], degrees: -90 },
 ];
 
-const MAX_CENTIMETRES = 5000;
+function savedLengths(placement: Placement): SideLengths {
+  const lengths: SideLengths = { width: "", height: "", depth: "" };
+  for (const { axis, meters } of placement.measurements) lengths[axis] = lengthText(meters, placement.unit);
+  return lengths;
+}
 
 export function SourceFidelityPanel({
   model,
@@ -55,25 +59,28 @@ export function SourceFidelityPanel({
   onOverlayOpacityChange,
   onModelChange,
   readAzimuth,
+  showDimensions,
+  onShowDimensionsChange,
 }: SourceFidelityPanelProps) {
   const opacityId = useId();
   const saved = model.placement ?? IDENTITY_PLACEMENT;
   const [rotation, setRotation] = useState<Quaternion>(saved.rotation);
   const [onFloor, setOnFloor] = useState(saved.on_floor);
-  const [axis, setAxis] = useState<MeasuredAxis>(saved.measurement?.axis ?? "height");
-  const [centimetres, setCentimetres] = useState(
-    saved.measurement ? String(Math.round(saved.measurement.meters * 1000) / 10) : ""
-  );
+  const [unit, setUnit] = useState<SizeUnit>(saved.unit);
+  const [lengths, setLengths] = useState<SideLengths>(() => savedLengths(saved));
+  const [stretch, setStretch] = useState(saved.stretch);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ tone: "error" | "info"; text: string } | null>(null);
 
   const canMatch = Boolean(model.photo_camera && model.photo_url);
   const fidelity = model.fidelity;
-  const parsed = centimetres.trim() === "" ? null : Number(centimetres);
-  const sizeError =
-    parsed !== null && !(Number.isFinite(parsed) && parsed >= 0.2 && parsed <= MAX_CENTIMETRES)
-      ? "Enter a size between 0.2 and 5000 cm."
-      : null;
+  const metres = Object.fromEntries(AXES.map((axis) => [axis, parseLength(lengths[axis], unit)])) as Record<
+    MeasuredAxis,
+    number | null
+  >;
+  const { errors, countError } = validateLengths(metres, stretch);
+  const sizeError = Object.keys(errors).length > 0 || countError !== null;
+  const textureMatch = model.texture_match;
   const turned = rotation.some((part, index) => part !== saved.rotation[index]);
 
   if (model.is_sample) return null;
@@ -97,17 +104,32 @@ export function SourceFidelityPanel({
 
   function handleSave() {
     if (sizeError) return;
-    void save({
-      rotation,
-      on_floor: onFloor,
-      measurement: parsed === null ? null : { axis, meters: parsed / 100 },
+    const measurements = AXES.flatMap((axis) => {
+      const value = metres[axis];
+      return value === null ? [] : [{ axis, meters: value }];
     });
+    void save({ rotation, on_floor: onFloor, measurements, stretch: stretch && measurements.length > 1, unit });
+  }
+
+  function handleUnitChange(next: SizeUnit) {
+    // Keep what was typed: convert valid lengths into the new unit.
+    setLengths((current) => {
+      const converted = { ...current };
+      for (const axis of AXES) {
+        const value = parseLength(current[axis], unit);
+        if (value !== null && Number.isFinite(value)) converted[axis] = lengthText(value, next);
+      }
+      return converted;
+    });
+    setUnit(next);
   }
 
   function handleReset() {
     setRotation(IDENTITY_PLACEMENT.rotation);
     setOnFloor(false);
-    setCentimetres("");
+    setLengths(savedLengths(IDENTITY_PLACEMENT));
+    setStretch(false);
+    setUnit(IDENTITY_PLACEMENT.unit);
     void save(IDENTITY_PLACEMENT);
   }
 
@@ -182,6 +204,19 @@ export function SourceFidelityPanel({
         ) : null}
         {photoError ? <p className="text-xs text-red-300">{photoError}</p> : null}
 
+        {model.hybrid ? (
+          <p className="text-xs text-ink-secondary">
+            Shape by Hunyuan3D-2mini, aligned to the Stable Fast 3D model; colours from your photo and Stable Fast
+            3D.
+          </p>
+        ) : null}
+        {textureMatch ? (
+          <p className="text-xs text-ink-secondary">
+            Colours come from your photo on the {Math.round(textureMatch.observed_fraction * 100)}% of the surface
+            it shows. Hidden sides are generated, colour-matched to the photo, and are not observed.
+          </p>
+        ) : null}
+
         {fidelity ? (
           <div className="flex flex-col gap-2">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-[11px] text-ink-secondary sm:grid-cols-4">
@@ -245,37 +280,27 @@ export function SourceFidelityPanel({
           disabled={saving}
           className="min-h-[44px] py-3"
         />
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[140px_minmax(0,1fr)]">
-          <Select
-            label="Measured side"
-            options={AXIS_OPTIONS}
-            value={axis}
-            onChange={(event) => setAxis(event.target.value as MeasuredAxis)}
-            disabled={saving}
-          />
-          <TextInput
-            label="Real size (cm)"
-            inputMode="decimal"
-            placeholder="Measure the object, e.g. 28"
-            value={centimetres}
-            onChange={(event) => setCentimetres(event.target.value)}
-            error={sizeError}
-            disabled={saving}
-          />
-        </div>
-        <p className="text-xs text-ink-secondary">
-          <Ruler aria-hidden="true" className="mr-1 inline size-3.5 align-[-2px]" />
-          {model.measured_dimensions_m
-            ? `From your measurement: ${model.measured_dimensions_m.map(formatCentimetres).join(" × ")} (width × height × depth).`
-            : "Not measured. Model units are estimates, so AR size will not match the real object."}
-        </p>
+        <SizeControls
+          model={model}
+          unit={unit}
+          lengths={lengths}
+          stretch={stretch}
+          showDimensions={showDimensions}
+          disabled={saving}
+          errors={errors}
+          countError={countError}
+          onUnitChange={handleUnitChange}
+          onLengthChange={(axis, text) => setLengths((current) => ({ ...current, [axis]: text }))}
+          onStretchChange={setStretch}
+          onShowDimensionsChange={onShowDimensionsChange}
+        />
         <div className="flex flex-wrap gap-2">
-          <Button size="lg" variant="primary" onClick={handleSave} loading={saving} disabled={Boolean(sizeError)}>
+          <Button size="lg" variant="primary" onClick={handleSave} loading={saving} disabled={sizeError}>
             Save placement
           </Button>
           <Button size="lg" variant="ghost" onClick={handleReset} disabled={saving}>
             <RotateCcw aria-hidden="true" className="size-4" />
-            Reset
+            Reset to original
           </Button>
           {turned ? <span className="self-center text-[11px] text-ink-muted">Unsaved turns apply on save.</span> : null}
         </div>

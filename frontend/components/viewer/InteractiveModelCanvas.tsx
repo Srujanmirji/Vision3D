@@ -11,8 +11,8 @@ import {
 import { RefreshCw } from "lucide-react";
 import { Button, ErrorState, Spinner } from "@/components/ui";
 import type { ModelViewerElement } from "@/types/model-viewer";
-import type { PhotoCamera } from "@/lib/api";
-import { photoOrbit } from "@/lib/placement";
+import type { MeasuredAxis, PhotoCamera, SizeUnit } from "@/lib/api";
+import { formatLength, photoOrbit } from "@/lib/placement";
 import {
   MAX_FOV_DEG,
   getCameraPresetConfig,
@@ -54,6 +54,36 @@ export interface InteractiveModelCanvasProps {
   photoOverlay?: { url: string; opacity: number } | null;
   /** Receives a reader for the current camera azimuth in radians (0 = front). */
   onAzimuthReader?: (read: () => number | null) => void;
+  /** Width, height and depth labels on the model; unmeasured models are labelled in model units. */
+  dimensions?: DimensionOverlay | null;
+}
+
+export interface DimensionOverlay {
+  measured: [number, number, number] | null;
+  measuredAxes: MeasuredAxis[];
+  unit: SizeUnit;
+}
+
+const DIMENSION_AXES: readonly MeasuredAxis[] = ["width", "height", "depth"];
+
+/** Hotspot positions: width on the bottom front edge, height on the front right edge, depth on the bottom
+ * right edge of the bounding box. */
+function dimensionAnchors(box: { centre: [number, number, number]; size: [number, number, number] }): string[] {
+  const [x, y, z] = box.centre;
+  const [w, h, d] = box.size;
+  return [
+    [x, y - h / 2, z + d / 2],
+    [x + w / 2, y, z + d / 2],
+    [x + w / 2, y - h / 2, z],
+  ].map((point) => point.map((value) => `${value}m`).join(" "));
+}
+
+function dimensionLabel(overlay: DimensionOverlay, index: number, modelUnits: number): string {
+  const axis = DIMENSION_AXES[index]!;
+  const name = axis[0]!.toUpperCase();
+  if (!overlay.measured) return `${name} ${modelUnits.toFixed(2)} units (not measured)`;
+  const text = formatLength(overlay.measured[index]!, overlay.unit);
+  return overlay.measuredAxes.includes(axis) ? `${name} ${text}` : `${name} ≈ ${text} (estimated)`;
 }
 
 export function InteractiveModelCanvas({
@@ -77,6 +107,7 @@ export function InteractiveModelCanvas({
   photoCamera = null,
   photoOverlay = null,
   onAzimuthReader,
+  dimensions = null,
 }: InteractiveModelCanvasProps) {
   const viewerRef = useRef<ModelViewerElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -108,6 +139,9 @@ export function InteractiveModelCanvas({
 
   const [mvReady, setMvReady] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [box, setBox] = useState<{ centre: [number, number, number]; size: [number, number, number] } | null>(
+    null
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
 
@@ -188,6 +222,8 @@ export function InteractiveModelCanvas({
       setLoaded(true);
       setLoadError(null);
       const dims = el.getDimensions?.();
+      const centre = el.getBoundingBoxCenter?.();
+      setBox(dims && centre ? { centre: [centre.x, centre.y, centre.z], size: [dims.x, dims.y, dims.z] } : null);
       if (dims && onMetadataLoaded) {
         onMetadataLoaded({ dimensions: [dims.x, dims.y, dims.z] });
       }
@@ -229,7 +265,13 @@ export function InteractiveModelCanvas({
   }, [cameraPreset, presetVersion, fov, renderMode, mvReady, sharedSrc, photoCamera]);
 
   useEffect(() => {
-    onAzimuthReader?.(() => viewerRef.current?.getCameraOrbit?.().theta ?? null);
+    // Auto-rotate turns the model (turntable), not the camera, so the view relative to the model is the
+    // camera azimuth minus the turntable angle.
+    onAzimuthReader?.(() => {
+      const el = viewerRef.current;
+      const theta = el?.getCameraOrbit?.().theta;
+      return theta === undefined ? null : theta - (el?.turntableRotation ?? 0);
+    });
   }, [onAzimuthReader]);
 
   // Apply live FOV zoom updates
@@ -454,6 +496,18 @@ export function InteractiveModelCanvas({
               }}
             >
               <div slot="progress-bar" className="hidden" aria-hidden="true" />
+              {dimensions && box && loaded
+                ? dimensionAnchors(box).map((position, index) => (
+                    <div
+                      key={DIMENSION_AXES[index]}
+                      slot={`hotspot-dimension-${DIMENSION_AXES[index]}`}
+                      data-position={position}
+                      className="pointer-events-none whitespace-nowrap rounded-[6px] border border-copper/60 bg-obsidian/85 px-2 py-0.5 font-mono text-[11px] text-ink-primary"
+                    >
+                      {dimensionLabel(dimensions, index, box.size[index]!)}
+                    </div>
+                  ))
+                : null}
             </model-viewer>
 
             {photoCamera && photoOverlay ? (
@@ -492,7 +546,7 @@ export function InteractiveModelCanvas({
           key={`three:${modelKey}:${src}:${retryCount}`}
           src={sharedSrc}
           alt={alt}
-          mode={renderMode === "geometry" ? "geometry" : "wireframe"}
+          mode={renderMode}
           autoRotate={autoRotate}
           interactionMode={interactionMode}
           cameraPreset={cameraPreset}

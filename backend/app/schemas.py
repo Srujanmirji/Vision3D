@@ -3,7 +3,9 @@ from typing import Literal
 from pydantic import BaseModel
 
 from .fidelity import Fidelity, PhotoCamera
-from .placement import Placement
+from .hybrid import HybridReport
+from .placement import Axis, Placement, Unit
+from .texture import TextureReport
 
 Status = Literal["queued", "processing", "succeeded", "failed"]
 Appearance = Literal["baked_texture", "native_texture", "native_material", "shape_only"]
@@ -53,6 +55,10 @@ class MeshInfo(BaseModel):
     # Known only for models made from one photo by a model with a fixed input camera (SF3D).
     photo_camera: PhotoCamera | None = None
     fidelity: Fidelity | None = None
+    # Set when the photo's own pixels were projected onto the texture; hidden sides remain generated.
+    texture_match: TextureReport | None = None
+    # Set when the optional hybrid step replaced SF3D's shape with Hunyuan3D-2mini's.
+    hybrid: HybridReport | None = None
 
 
 class Model(MeshInfo):
@@ -66,6 +72,8 @@ class Model(MeshInfo):
     placement: Placement = Placement()
     # Only set once the owner enters a real measurement; otherwise sizes are model units, not metres.
     measured_dimensions_m: tuple[float, float, float] | None = None
+    # Which of width, height, depth the owner measured; the others are proportional estimates.
+    measured_axes: list[Axis] = []
     photo_url: str | None = None
 
 
@@ -75,7 +83,15 @@ class ModelList(BaseModel):
 
 class Share(BaseModel):
     token: str
+    share_id: str
     mobile_url: str
+    expires_at: str
+
+
+class ShareLink(BaseModel):
+    """A live link as the owner sees it later: never the token, only an id to revoke it by."""
+
+    share_id: str
     expires_at: str
 
 
@@ -87,6 +103,10 @@ class SharedAsset(BaseModel):
     appearance: Appearance
     usdz_url: None = None
     is_sample: Literal[False] = False
+    # The owner's saved size, if measured; otherwise sizes are not known and must not be shown as real.
+    measured_dimensions_m: tuple[float, float, float] | None = None
+    measured_axes: list[Axis] = []
+    unit: Unit = "cm"
 
 
 class Capability(BaseModel):

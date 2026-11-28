@@ -1,0 +1,306 @@
+{
+  "chair": {
+    "kind": "real photo",
+    "sf3d_seconds": 24.9,
+    "frame": [
+      -10,
+      42,
+      534
+    ],
+    "refine_and_pose_seconds": 0.6,
+    "triangles": 19253,
+    "texture_match": {
+      "observed_fraction": 0.273,
+      "delta_e_before": 40.9,
+      "delta_e_after": 6.5
+    },
+    "silhouette_iou_baseline": 0.966,
+    "fidelity_after_pose": {
+      "silhouette_iou": 0.966,
+      "width_ratio": 1.007,
+      "height_ratio": 1.0,
+      "depth_to_width": 0.949,
+      "flags": [],
+      "advice": []
+    },
+    "bounds_extent_after_pose": [
+      0.572,
+      0.926,
+      0.454
+    ]
+  },
+  "shoe": {
+    "kind": "real photo",
+    "sf3d_seconds": 21.4,
+    "frame": [
+      66,
+      -22,
+      370
+    ],
+    "refine_and_pose_seconds": 0.7,
+    "triangles": 23704,
+    "texture_match": {
+      "observed_fraction": 0.221,
+      "delta_e_before": 28.9,
+      "delta_e_after": 9.0
+    },
+    "silhouette_iou_baseline": 0.98,
+    "fidelity_after_pose": {
+      "silhouette_iou": 0.98,
+      "width_ratio": 1.009,
+      "height_ratio": 1.005,
+      "depth_to_width": 0.489,
+      "flags": [],
+      "advice": []
+    },
+    "bounds_extent_after_pose": [
+      1.037,
+      0.522,
+      0.398
+    ]
+  },
+  "bottle": {
+    "kind": "real photo",
+    "sf3d_seconds": 20.4,
+    "frame": [
+      -98,
+      13,
+      1091
+    ],
+    "refine_and_pose_seconds": 0.7,
+    "triangles": 13928,
+    "texture_match": {
+      "observed_fraction": 0.193,
+      "delta_e_before": 28.8,
+      "delta_e_after": 4.3
+    },
+    "silhouette_iou_baseline": 0.946,
+    "fidelity_after_pose": {
+      "silhouette_iou": 0.946,
+      "width_ratio": 1.01,
+      "height_ratio": 1.005,
+      "depth_to_width": 1.14,
+      "flags": [],
+      "advice": []
+    },
+    "bounds_extent_after_pose": [
+      0.441,
+      0.838,
+      0.411
+    ]
+  },
+  "toy": {
+    "kind": "real photo",
+    "sf3d_seconds": 22.1,
+    "frame": [
+      84,
+      -26,
+      302
+    ],
+    "refine_and_pose_seconds": 0.6,
+    "triangles": 3484,
+    "texture_match": {
+      "observed_fraction": 0.297,
+      "delta_e_before": 28.3,
+      "delta_e_after": 11.2
+    },
+    "silhouette_iou_baseline": 0.939,
+    "fidelity_after_pose": {
+      "silhouette_iou": 0.939,
+      "width_ratio": 1.017,
+      "height_ratio": 0.942,
+      "depth_to_width": 0.728,
+      "flags": [
+        "flat_reconstruction"
+      ],
+      "advice": [
+        "The model came out almost flat, so it is not a usable 3D shape. Retake the photo with the object alone, in focus, on a plain background, or use Scan mode."
+      ]
+    },
+    "bounds_extent_after_pose": [
+      0.239,
+      0.509,
+      0.174
+    ]
+  },
+  "headphones": {
+    "kind": "real photo",
+    "sf3d_seconds": 22.4,
+    "frame": [
+      188,
+      28,
+      292
+    ],
+    "refine_and_pose_seconds": 0.7,
+    "triangles": 23808,
+    "texture_match": {
+      "observed_fraction": 0.1,
+      "delta_e_before": 21.8,
+      "delta_e_after": 12.5
+    },
+    "silhouette_iou_baseline": 0.944,
+    "fidelity_after_pose": {
+      "silhouette_iou": 0.944,
+      "width_ratio": 1.005,
+      "height_ratio": 1.005,
+      "depth_to_width": 0.331,
+      "flags": [],
+      "advice": []
+    },
+    "bounds_extent_after_pose": [
+      0.879,
+      0.863,
+      0.264
+    ]
+  },
+  "armchair": {
+    "kind": "generated image",
+    "sf3d_seconds": 19.0,
+    "frame": [
+      -3,
+      -5,
+      1024
+    ],
+    "refine_and_pose_seconds": 1.1,
+    "triangles": 39700,
+    "texture_match": {
+      "observed_fraction": 0.316,
+      "delta_e_before": 46.0,
+      "delta_e_after": 7.4
+    },
+    "silhouette_iou_baseline": 0.988,
+    "fidelity_after_pose": {
+      "silhouette_iou": 0.988,
+      "width_ratio": 1.005,
+      "height_ratio": 1.005,
+      "depth_to_width": 0.937,
+      "flags": [],
+      "advice": []
+    },
+    "bounds_extent_after_pose": [
+      0.802,
+      0.761,
+      0.783
+    ]
+  },
+  "radio": {
+    "kind": "generated image",
+    "sf3d_seconds": 23.3,
+    "frame": [
+      -17,
+      0,
+      1049
+    ],
+    "refine_and_pose_seconds": 1.2,
+    "triangles": 38084,
+    "texture_match": {
+      "observed_fraction": 0.426,
+      "delta_e_before": 14.4,
+      "delta_e_after": 7.6
+    },
+    "silhouette_iou_baseline": 0.991,
+    "fidelity_after_pose": {
+      "silhouette_iou": 0.991,
+      "width_ratio": 0.995,
+      "height_ratio": 1.005,
+      "depth_to_width": 0.842,
+      "flags": [],
+      "advice": []
+    },
+    "bounds_extent_after_pose": [
+      0.906,
+      0.752,
+      0.548
+    ]
+  },
+  "sneaker": {
+    "kind": "generated image",
+    "sf3d_seconds": 20.4,
+    "frame": [
+      -31,
+      -34,
+      1092
+    ],
+    "refine_and_pose_seconds": 1.2,
+    "triangles": 26352,
+    "texture_match": {
+      "observed_fraction": 0.279,
+      "delta_e_before": 19.1,
+      "delta_e_after": 7.1
+    },
+    "silhouette_iou_baseline": 0.992,
+    "fidelity_after_pose": {
+      "silhouette_iou": 0.992,
+      "width_ratio": 1.0,
+      "height_ratio": 1.0,
+      "depth_to_width": 0.624,
+      "flags": [],
+      "advice": []
+    },
+    "bounds_extent_after_pose": [
+      0.991,
+      0.54,
+      0.418
+    ]
+  },
+  "suitcase": {
+    "kind": "generated image",
+    "sf3d_seconds": 21.5,
+    "frame": [
+      -40,
+      -24,
+      1091
+    ],
+    "refine_and_pose_seconds": 1.2,
+    "triangles": 29208,
+    "texture_match": {
+      "observed_fraction": 0.322,
+      "delta_e_before": 31.5,
+      "delta_e_after": 5.3
+    },
+    "silhouette_iou_baseline": 0.986,
+    "fidelity_after_pose": {
+      "silhouette_iou": 0.986,
+      "width_ratio": 1.007,
+      "height_ratio": 1.005,
+      "depth_to_width": 1.007,
+      "flags": [],
+      "advice": []
+    },
+    "bounds_extent_after_pose": [
+      0.616,
+      0.856,
+      0.45
+    ]
+  },
+  "robot": {
+    "kind": "generated image",
+    "sf3d_seconds": 20.9,
+    "frame": [
+      -51,
+      -45,
+      1114
+    ],
+    "refine_and_pose_seconds": 1.2,
+    "triangles": 23224,
+    "texture_match": {
+      "observed_fraction": 0.296,
+      "delta_e_before": 10.3,
+      "delta_e_after": 6.9
+    },
+    "silhouette_iou_baseline": 0.985,
+    "fidelity_after_pose": {
+      "silhouette_iou": 0.985,
+      "width_ratio": 1.016,
+      "height_ratio": 1.0,
+      "depth_to_width": 0.916,
+      "flags": [],
+      "advice": []
+    },
+    "bounds_extent_after_pose": [
+      0.573,
+      0.901,
+      0.464
+    ]
+  }
+}

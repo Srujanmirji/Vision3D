@@ -4,6 +4,9 @@ import { SourceFidelityPanel } from "@/components/viewer/SourceFidelityPanel";
 import type { ModelAsset } from "@/lib/api";
 import {
   axisAngle,
+  formatLength,
+  parseLength,
+  sharedSizeText,
   multiply,
   photoCameraRolled,
   photoOrbit,
@@ -30,7 +33,7 @@ const model: ModelAsset = {
     silhouette_iou: 0.71, width_ratio: 1.02, height_ratio: 0.8, depth_to_width: 0.08,
     flags: ["silhouette_mismatch"], advice: ["Review the background mask."],
   },
-  placement: { rotation: [0, 0, 0, 1], on_floor: false, measurement: null },
+  placement: { rotation: [0, 0, 0, 1], on_floor: false, measurements: [], stretch: false, unit: "cm" },
   measured_dimensions_m: null,
 };
 
@@ -46,12 +49,29 @@ function panel(overrides: Partial<ModelAsset> = {}, readAzimuth = () => 0 as num
       onOverlayOpacityChange={vi.fn()}
       onModelChange={onModelChange}
       readAzimuth={readAzimuth}
+      showDimensions={false}
+      onShowDimensionsChange={vi.fn()}
     />
   );
   return { onModelChange, onMatchPhotoChange };
 }
 
 afterEach(() => api.savePlacement.mockReset());
+
+describe("size text", () => {
+  it("formats lengths in each unit and labels shared sizes honestly", () => {
+    expect(formatLength(0.85, "mm")).toBe("850 mm");
+    expect(formatLength(0.85, "m")).toBe("0.85 m");
+    expect(formatLength(0.0254 * 7.5, "in")).toBe("7.5 in");
+    expect(parseLength("12,5", "cm")).toBeCloseTo(0.125);
+    expect(parseLength("", "cm")).toBeNull();
+    expect(parseLength("-3", "cm")).toBeNaN();
+    expect(sharedSizeText(null, [], "cm")).toMatch(/not measured/);
+    expect(sharedSizeText([0.85, 0.8, 0.83], ["width"], "cm")).toBe(
+      "Size: width 85 cm · height ≈ 80 cm (estimated) · depth ≈ 83 cm (estimated)",
+    );
+  });
+});
 
 describe("placement maths", () => {
   it("composes quarter turns and sets front from the viewing angle", () => {
@@ -96,27 +116,76 @@ describe("compare with your photo", () => {
   });
 
   it("saves the front, floor and measured size, then reports real dimensions", async () => {
-    const saved = { ...model, measured_dimensions_m: [0.1, 0.28, 0.09] as [number, number, number] };
+    const saved = {
+      ...model,
+      measured_dimensions_m: [0.1, 0.28, 0.09] as [number, number, number],
+      measured_axes: ["height" as const],
+    };
     api.savePlacement.mockResolvedValue(saved);
     const { onModelChange } = panel({}, () => Math.PI / 2);
     fireEvent.click(screen.getByRole("button", { name: "Set Front from view" }));
     fireEvent.click(screen.getByLabelText(/Rest on the floor/));
-    fireEvent.change(screen.getByLabelText("Real size (cm)"), { target: { value: "28" } });
+    fireEvent.change(screen.getByLabelText("Height (cm)"), { target: { value: "28" } });
     fireEvent.click(screen.getByRole("button", { name: "Save placement" }));
     await waitFor(() => expect(onModelChange).toHaveBeenCalledWith(saved));
     const [id, body] = api.savePlacement.mock.calls[0]!;
     expect(id).toBe("m1");
     expect(body.on_floor).toBe(true);
-    expect(body.measurement).toEqual({ axis: "height", meters: 0.28 });
+    expect(body.measurements).toEqual([{ axis: "height", meters: 0.28 }]);
+    expect(body).toMatchObject({ stretch: false, unit: "cm" });
     expect(body.rotation[1]).toBeCloseTo(-Math.SQRT1_2);
     expect(screen.getByRole("status")).toHaveTextContent(/GLB download and AR link/);
   });
 
+  it("says when the shape came from the hybrid step", () => {
+    panel({
+      hybrid: { registration_error: 0.015, texture: { observed_fraction: 0.36, delta_e_before: 8.6, delta_e_after: 8.4 } },
+      texture_match: { observed_fraction: 0.36, delta_e_before: 8.6, delta_e_after: 8.4 },
+    });
+    expect(screen.getByText(/Shape by Hunyuan3D-2mini/)).toBeInTheDocument();
+    expect(screen.getByText(/on the 36% of the surface it shows/)).toBeInTheDocument();
+  });
+
+  it("labels measured and estimated sides, and shows unmeasured models honestly", () => {
+    panel({
+      measured_dimensions_m: [0.85, 0.78, 0.8],
+      measured_axes: ["width"],
+      placement: { ...model.placement!, measurements: [{ axis: "width", meters: 0.85 }], unit: "in" },
+    });
+    expect(screen.getByLabelText("Width (in)")).toHaveValue("33.4646");
+    expect(screen.getAllByText("measured")).toHaveLength(1);
+    expect(screen.getAllByText("estimated")).toHaveLength(2);
+    expect(screen.getByText("33.5 in")).toBeInTheDocument();
+  });
+
+  it("converts typed sizes between units and needs independent sides for several measurements", async () => {
+    api.savePlacement.mockResolvedValue(model);
+    panel();
+    expect(screen.getByText(/Not measured\. The model's units are not real sizes/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Width (cm)"), { target: { value: "85" } });
+    fireEvent.change(screen.getByLabelText("Units"), { target: { value: "mm" } });
+    expect(screen.getByLabelText("Width (mm)")).toHaveValue("850");
+    fireEvent.change(screen.getByLabelText("Depth (mm)"), { target: { value: "800" } });
+    expect(screen.getByRole("button", { name: "Save placement" })).toBeDisabled();
+    expect(screen.getByText(/turn on independent sides/)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/Match each measured side independently/));
+    fireEvent.click(screen.getByRole("button", { name: "Save placement" }));
+    await waitFor(() => expect(api.savePlacement).toHaveBeenCalled());
+    expect(api.savePlacement.mock.calls[0]![1]).toMatchObject({
+      measurements: [
+        { axis: "width", meters: 0.85 },
+        { axis: "depth", meters: 0.8 },
+      ],
+      stretch: true,
+      unit: "mm",
+    });
+  });
+
   it("rejects impossible sizes and reports save failures", async () => {
     panel();
-    fireEvent.change(screen.getByLabelText("Real size (cm)"), { target: { value: "0" } });
+    fireEvent.change(screen.getByLabelText("Height (cm)"), { target: { value: "0" } });
     expect(screen.getByRole("button", { name: "Save placement" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Real size (cm)"), { target: { value: "12" } });
+    fireEvent.change(screen.getByLabelText("Height (cm)"), { target: { value: "12" } });
     api.savePlacement.mockRejectedValue(new Error("offline"));
     fireEvent.click(screen.getByRole("button", { name: "Save placement" }));
     expect(await screen.findByRole("status")).toBeInTheDocument();

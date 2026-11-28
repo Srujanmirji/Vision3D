@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Clock, Copy, ExternalLink, QrCode, Smartphone } from "lucide-react";
+import { Check, Clock, Copy, ExternalLink, QrCode, Share2, Smartphone } from "lucide-react";
 import QRCode from "qrcode";
 import {
   createShareLink,
   formatUserError,
   getPublicAppUrl,
+  listShareLinks,
+  revokeShareLink,
   type ModelAsset,
+  type ShareLink,
 } from "@/lib/api";
 import { publicArUrl } from "@/lib/ar";
 import { AlertBanner, Badge, Button, Dialog, Spinner } from "@/components/ui";
@@ -41,6 +44,21 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
   const [attempt, setAttempt] = useState(0);
   const [expired, setExpired] = useState(false);
   const [remainingText, setRemainingText] = useState<string | null>(null);
+  const [shareId, setShareId] = useState<string | null>(null);
+  const [links, setLinks] = useState<ShareLink[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState<string | null>(null);
+  // Read after mount: the server render has no navigator, and the first client render must match it.
+  const [canNativeShare, setCanNativeShare] = useState(false);
+  useEffect(() => setCanNativeShare(typeof navigator.share === "function"), []);
+
+  const refreshLinks = useCallback(async (selected: ModelAsset, signal?: AbortSignal) => {
+    try {
+      setLinks(await listShareLinks(selected.id, signal));
+    } catch (err) {
+      if (!signal?.aborted) setActionError(formatUserError(err).message);
+    }
+  }, []);
 
   useEffect(() => {
     if (!open || !model) return;
@@ -54,6 +72,9 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
     setRemainingText(null);
     setCopied(false);
     setExpired(false);
+    setShareId(null);
+    setLinks([]);
+    setActionError(null);
 
     async function resolveShare(selected: ModelAsset) {
       try {
@@ -63,6 +84,7 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
           target = publicArUrl(`${getPublicAppUrl() ?? ""}/ar/sample`);
         } else {
           const share = await createShareLink(selected.id, controller.signal);
+          setShareId(share.share_id);
           target = publicArUrl(share.mobile_url);
           expiry = share.expires_at ?? null;
           if (
@@ -91,6 +113,7 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
         setExpiresAt(expiry);
         setQrImage(image);
         if (expiry) setRemainingText(formatRemainingTime(expiry));
+        if (!selected.is_sample) void refreshLinks(selected, controller.signal);
       } catch (err) {
         if (!controller.signal.aborted) setError(formatUserError(err).message);
       } finally {
@@ -100,7 +123,7 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
 
     void resolveShare(model);
     return () => controller.abort();
-  }, [open, model, attempt]);
+  }, [open, model, attempt, refreshLinks]);
 
   useEffect(() => {
     if (!open || !expiresAt) return;
@@ -125,7 +148,34 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Ignore clipboard permission errors
+      setActionError("Copying was blocked by the browser. Select the link below and copy it.");
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (!shareUrl || expired || !model) return;
+    try {
+      await navigator.share({ title: model.name, text: `3D model: ${model.name}`, url: shareUrl });
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") setActionError("The share sheet could not open. Copy the link instead.");
+    }
+  };
+
+  const handleRevoke = async (link: ShareLink) => {
+    if (!model) return;
+    setRevoking(link.share_id);
+    setActionError(null);
+    try {
+      await revokeShareLink(model.id, link.share_id);
+      if (link.share_id === shareId) {
+        setExpired(true);
+        setRemainingText("Revoked");
+      }
+      await refreshLinks(model);
+    } catch (err) {
+      setActionError(formatUserError(err).message);
+    } finally {
+      setRevoking(null);
     }
   };
 
@@ -146,8 +196,15 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
       description="Point your phone camera at the code to open this 3D model and launch native AR placement."
       footer={
         <>
+          {shareUrl && !expired && canNativeShare ? (
+            <Button variant="secondary" size="lg" onClick={() => void handleNativeShare()}>
+              <Share2 className="h-4 w-4 text-ink-secondary" />
+              <span>Share…</span>
+            </Button>
+          ) : null}
+
           {shareUrl && !expired ? (
-            <Button variant="secondary" size="md" onClick={handleCopy}>
+            <Button variant="secondary" size="lg" onClick={handleCopy}>
               {copied ? (
                 <>
                   <Check className="h-4 w-4 text-emerald-400" />
@@ -165,7 +222,7 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
           {!loading && (error || expired) ? (
             <Button
               variant="secondary"
-              size="md"
+              size="lg"
               onClick={() => setAttempt((n) => n + 1)}
             >
               {expired ? "Create New Link" : "Retry"}
@@ -176,7 +233,7 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
             <Link
               href={previewUrl}
               onClick={onClose}
-              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[10px] bg-copper px-4 py-2 text-xs font-semibold text-ink-on-copper transition-colors hover:bg-copper-hover active:bg-copper-pressed"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] bg-copper px-4 py-2 text-xs font-semibold text-ink-on-copper transition-colors hover:bg-copper-hover active:bg-copper-pressed"
             >
               <ExternalLink className="h-4 w-4" />
               <span>Open Mobile AR Page</span>
@@ -245,8 +302,54 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
               {new Date(expiresAt).toLocaleString()}.
             </p>
           ) : null}
+          <label className="mt-3 block text-[11px] text-ink-secondary">
+            Link
+            <input
+              readOnly
+              value={shareUrl ?? ""}
+              onFocus={(event) => event.currentTarget.select()}
+              className="mt-1 min-h-[44px] w-full rounded-[10px] border border-border-subtle bg-obsidian px-3 font-mono text-[11px] text-ink-primary"
+            />
+          </label>
         </div>
       )}
+
+      {actionError ? (
+        <AlertBanner tone="error" title="Sharing problem">
+          {actionError}
+        </AlertBanner>
+      ) : null}
+
+      {links.length > 0 ? (
+        <section aria-labelledby="share-links-heading" className="mt-3.5">
+          <h3 id="share-links-heading" className="text-xs font-semibold text-ink-primary">
+            Live links for this model
+          </h3>
+          <ul className="mt-2 flex flex-col gap-2">
+            {links.map((link) => (
+              <li
+                key={link.share_id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-border-subtle bg-obsidian/50 px-3 py-1.5 text-[11px] text-ink-secondary"
+              >
+                <span>
+                  {link.share_id === shareId ? "This link · " : ""}
+                  expires {new Date(link.expires_at).toLocaleString()}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  onClick={() => void handleRevoke(link)}
+                  loading={revoking === link.share_id}
+                  disabled={revoking !== null}
+                  aria-label={`Revoke link expiring ${new Date(link.expires_at).toLocaleString()}`}
+                >
+                  Revoke
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {!loading && !error && !shareUrl && (
         <AlertBanner
@@ -262,7 +365,7 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
       )}
 
       {expired ? (
-        <AlertBanner tone="warning" title="This share link expired">
+        <AlertBanner tone="warning" title={remainingText === "Revoked" ? "This link was revoked" : "This share link expired"}>
           Create a new link to open this model on your phone.
         </AlertBanner>
       ) : null}
@@ -275,7 +378,10 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
             iPhone (Safari Quick Look) &amp; Android (Chrome ARCore / WebXR):
           </strong>{" "}
           Floor tracking, placement, rotation, and pinch-to-scale are managed by
-          the device&apos;s native AR viewer. Scale is estimated from one photo.
+          the device&apos;s native AR viewer.{" "}
+          {model?.measured_dimensions_m
+            ? "AR size uses your saved measurement."
+            : "Size is not measured, so AR size is an estimate."}
         </span>
       </div>
     </Dialog>

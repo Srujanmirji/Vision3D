@@ -1,0 +1,46 @@
+{
+  "load_seconds": 34.9,
+  "device": "mps",
+  "steps": 30,
+  "armchair": {
+    "seconds": 60.3,
+    "triangles": 40000
+  },
+  "bottle": {
+    "seconds": 53.2,
+    "triangles": 40000
+  },
+  "chair": {
+    "seconds": 53.5,
+    "triangles": 40000
+  },
+  "headphones": {
+    "seconds": 57.2,
+    "triangles": 40000
+  },
+  "radio": {
+    "seconds": 56.9,
+    "triangles": 40000
+  },
+  "robot": {
+    "seconds": 55.8,
+    "triangles": 40000
+  },
+  "shoe": {
+    "seconds": 56.5,
+    "triangles": 40000
+  },
+  "sneaker": {
+    "seconds": 57.3,
+    "triangles": 40000
+  },
+  "suitcase": {
+    "seconds": 56.0,
+    "triangles": 40000
+  },
+  "toy": {
+    "seconds": 57.2,
+    "triangles": 40000
+  },
+  "peak_rss_mb": 3488
+}

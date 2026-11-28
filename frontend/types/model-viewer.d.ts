@@ -22,7 +22,10 @@ export interface ModelViewerElement extends HTMLElement {
   getCameraOrbit?: () => { theta: number; phi: number; radius: number };
   getCameraTarget?: () => { x: number; y: number; z: number };
   getDimensions?: () => { x: number; y: number; z: number };
+  getBoundingBoxCenter?: () => { x: number; y: number; z: number };
   resetTurntableRotation?: (theta?: number) => void;
+  /** Radians the model has been turned by auto-rotate. */
+  turntableRotation?: number;
   jumpCameraToGoal?: () => void;
 }
 

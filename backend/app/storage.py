@@ -243,7 +243,16 @@ class Storage:
         extra: dict[str, Any] = {}
         if saved:
             placed = json.loads(saved["data"])
-            extra = {"placement": placed["placement"], "measured_dimensions_m": placed["measured_dimensions_m"]}
+            extra = {
+                "placement": placed["placement"],
+                "measured_dimensions_m": placed["measured_dimensions_m"],
+                "measured_axes": placed.get("measured_axes")
+                or (
+                    [placed["placement"]["measurement"]["axis"]]
+                    if placed["placement"].get("measurement")
+                    else []
+                ),
+            }
             if placed["photo_camera"]:
                 info["photo_camera"] = PhotoCamera.model_validate(placed["photo_camera"])
         has_photo = self.photo_path(row["id"]).is_file()
@@ -286,13 +295,35 @@ class Storage:
             self.db.execute("INSERT INTO shares VALUES(?,?,?)", (digest(token), model, expires))
         return token, expires
 
-    def shared(self, token: str) -> dict[str, Any] | None:
+    def shared(self, token: str) -> tuple[Model, float] | None:
+        """The shared model (with its saved placement) and the link's expiry."""
         row = self.db.execute(
-            "SELECT models.id, models.name, models.info, shares.expires FROM shares JOIN models "
+            "SELECT models.*, shares.expires AS share_expires FROM shares JOIN models "
             "ON shares.model_id=models.id WHERE shares.hash=?",
             (digest(token),),
         ).fetchone()
-        return dict(row) if row else None
+        return (self.read_model(row), float(row["share_expires"])) if row else None
+
+    def list_shares(self, model: str, owner: str) -> list[tuple[str, float]]:
+        """Live links for an owned model as (share id, expiry). The id is a prefix of the token's hash, so the
+        token itself is never stored or returned."""
+        rows = self.db.execute(
+            "SELECT shares.hash, shares.expires FROM shares JOIN models ON shares.model_id=models.id "
+            "WHERE models.id=? AND models.owner=? AND shares.expires>? ORDER BY shares.expires",
+            (model, owner, time.time()),
+        ).fetchall()
+        return [(row["hash"][:SHARE_ID_LENGTH], float(row["expires"])) for row in rows]
+
+    def revoke_share_id(self, model: str, owner: str, share_id: str) -> bool:
+        if len(share_id) != SHARE_ID_LENGTH or not all(c in "0123456789abcdef" for c in share_id):
+            return False
+        with self.db:
+            result = self.db.execute(
+                "DELETE FROM shares WHERE substr(hash,1,?)=? AND model_id IN "
+                "(SELECT id FROM models WHERE id=? AND owner=?)",
+                (SHARE_ID_LENGTH, share_id, model, owner),
+            )
+        return result.rowcount > 0
 
     def revoke_share(self, model: str, owner: str, token: str) -> bool:
         with self.db:
@@ -301,7 +332,6 @@ class Storage:
                 (digest(token), model, owner),
             )
         return result.rowcount == 1
-
 
     def new_capture(self, owner: str) -> tuple[str, float]:
         token = secrets.token_urlsafe(24)
@@ -326,6 +356,13 @@ class Storage:
                 (job_id, digest(token), time.time()),
             )
         return result.rowcount == 1
+
+
+SHARE_ID_LENGTH = 16
+
+
+def share_id(token: str) -> str:
+    return digest(token)[:SHARE_ID_LENGTH]
 
 
 def digest(token: str) -> str:
