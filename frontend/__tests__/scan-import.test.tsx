@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ScanImportPanel } from "@/components/upload/ScanImportPanel";
+import { FourViewPanel } from "@/components/upload/FourViewPanel";
+import { PhotoCountSwitch } from "@/components/upload/PhotoCountSwitch";
 
 const api = vi.hoisted(() => ({ createScanJob: vi.fn(), importModel: vi.fn(), createViewsJob: vi.fn() }));
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -46,11 +48,13 @@ describe("scan and import", () => {
     await waitFor(() => expect(api.importModel).toHaveBeenCalled());
     expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
+});
 
+describe("four-photo input", () => {
   it("builds from four photos once the front and one more side are chosen", async () => {
     api.createViewsJob.mockResolvedValue({ job_id: "views1", status: "queued" });
     const onJob = vi.fn();
-    render(<ScanImportPanel scanAvailable={false} fourViewAvailable photoRange={[20, 120]} onJob={onJob} />);
+    render(<FourViewPanel onJob={onJob} />);
     const back = new File(["jpeg"], "back.jpg", { type: "image/jpeg" });
     const front = new File(["jpeg"], "front.jpg", { type: "image/jpeg" });
     fireEvent.change(screen.getByLabelText("Back photo"), { target: { files: [back] } });
@@ -62,8 +66,11 @@ describe("scan and import", () => {
     expect(api.createViewsJob).toHaveBeenCalledWith({ back, front });
   });
 
-  it("hides four-photo mode when the server lacks it", () => {
-    render(<ScanImportPanel scanAvailable={false} photoRange={[20, 120]} onJob={vi.fn()} />);
-    expect(screen.queryByLabelText(/Front photo/)).not.toBeInTheDocument();
+  it("switches between one and four photos", () => {
+    const onChange = vi.fn();
+    render(<PhotoCountSwitch value="one" onChange={onChange} />);
+    expect(screen.getByRole("button", { name: "One photo" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Four photos" }));
+    expect(onChange).toHaveBeenCalledWith("four");
   });
 });

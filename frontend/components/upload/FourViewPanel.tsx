@@ -52,11 +52,11 @@ export function FourViewPanel({ disabled = false, onJob }: FourViewPanelProps) {
   }
 
   return (
-    <div className="flex flex-col gap-2 border-t border-border-subtle/60 pt-3">
-      <p className="text-xs font-semibold text-ink-primary">Four photos: front, left, back and right</p>
+    <div className="mt-3 flex flex-col gap-3">
       <p className="text-xs leading-relaxed text-ink-secondary">
         Every side you photograph is coloured from your photo instead of being guessed. Keep the same height and
         distance, turn a quarter between shots, and use a plain background. The top and bottom are still estimated.
+        It takes about 5–10 minutes.
       </p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {SLOTS.map(({ view, label, hint }) => (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Camera, ImagePlus, Smartphone, Sparkles, Upload, X } from "lucide-react";
 import { CameraCaptureDialog } from "./CameraCaptureDialog";
 import { PhotoTips } from "./PhotoTips";
@@ -28,6 +28,8 @@ import {
 } from "@/components/ui";
 
 interface ImageInputPanelProps {
+  /** Rendered under the heading, e.g. the one-photo / four-photo switch. */
+  headerAccessory?: ReactNode;
   uploadedImage: ValidatedImageInfo | null;
   onImageValidated: (image: ValidatedImageInfo) => void;
   onClearImage: () => void;
@@ -61,6 +63,7 @@ interface ImageInputPanelProps {
 }
 
 export function ImageInputPanel({
+  headerAccessory,
   uploadedImage,
   onImageValidated,
   onClearImage,
@@ -158,6 +161,7 @@ export function ImageInputPanel({
             JPEG, PNG, WebP · ≤ {formatBytes(originalPhotoLimit(maxUploadBytes))}
           </span>
         </div>
+        {headerAccessory}
 
         <div
           onDragOver={(e) => {
