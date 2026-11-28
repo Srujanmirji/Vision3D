@@ -17,6 +17,7 @@ import {
   type ApiErrorPayload,
   type SharedAssetResponse,
 } from "@/lib/api";
+import { sharedSizeText } from "@/lib/placement";
 import { sharedModelUrl } from "@/lib/ar";
 import { loadViewerPreferences } from "@/lib/preferences";
 import { SAMPLE_MODEL } from "@/lib/sample";
@@ -325,6 +326,9 @@ export default function MobileArPage({ params }: ArPageProps) {
               <p className="text-xs text-ink-secondary">
                 Drag to inspect 360°, pinch to zoom, or place in your room on a
                 compatible phone.
+              </p>
+              <p className="text-xs text-ink-secondary">
+                {sharedSizeText(asset.measured_dimensions_m ?? null, asset.measured_axes ?? [], asset.unit ?? "cm")}
               </p>
             </div>
 

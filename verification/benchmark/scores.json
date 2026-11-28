@@ -1,0 +1,172 @@
+{
+  "armchair": {
+    "sf3d": {
+      "iou": 0.892,
+      "flatness": 0.722,
+      "triangles": 39700
+    },
+    "triposr": {
+      "iou": 0.847,
+      "flatness": 0.727,
+      "triangles": 196666
+    },
+    "hunyuan": {
+      "iou": 0.81,
+      "flatness": 0.8,
+      "triangles": 40000
+    }
+  },
+  "bottle": {
+    "sf3d": {
+      "iou": 0.879,
+      "flatness": 0.366,
+      "triangles": 13928
+    },
+    "triposr": {
+      "iou": 0.92,
+      "flatness": 0.431,
+      "triangles": 68388
+    },
+    "hunyuan": {
+      "iou": 0.769,
+      "flatness": 0.53,
+      "triangles": 40000
+    }
+  },
+  "chair": {
+    "sf3d": {
+      "iou": 0.748,
+      "flatness": 0.538,
+      "triangles": 19253
+    },
+    "triposr": {
+      "iou": 0.774,
+      "flatness": 0.551,
+      "triangles": 97162
+    },
+    "hunyuan": {
+      "iou": 0.56,
+      "flatness": 0.519,
+      "triangles": 40000
+    }
+  },
+  "headphones": {
+    "sf3d": {
+      "iou": 0.91,
+      "flatness": 0.268,
+      "triangles": 23808
+    },
+    "triposr": {
+      "iou": 0.908,
+      "flatness": 0.324,
+      "triangles": 94076
+    },
+    "hunyuan": {
+      "iou": 0.649,
+      "flatness": 0.499,
+      "triangles": 40000
+    }
+  },
+  "radio": {
+    "sf3d": {
+      "iou": 0.952,
+      "flatness": 0.605,
+      "triangles": 38084
+    },
+    "triposr": {
+      "iou": 0.897,
+      "flatness": 0.631,
+      "triangles": 179664
+    },
+    "hunyuan": {
+      "iou": 0.832,
+      "flatness": 0.634,
+      "triangles": 40000
+    }
+  },
+  "robot": {
+    "sf3d": {
+      "iou": 0.855,
+      "flatness": 0.511,
+      "triangles": 23224
+    },
+    "triposr": {
+      "iou": 0.845,
+      "flatness": 0.503,
+      "triangles": 118222
+    },
+    "hunyuan": {
+      "iou": 0.822,
+      "flatness": 0.495,
+      "triangles": 40000
+    }
+  },
+  "shoe": {
+    "sf3d": {
+      "iou": 0.926,
+      "flatness": 0.386,
+      "triangles": 23704
+    },
+    "triposr": {
+      "iou": 0.898,
+      "flatness": 0.381,
+      "triangles": 64204
+    },
+    "hunyuan": {
+      "iou": 0.772,
+      "flatness": 0.345,
+      "triangles": 40000
+    }
+  },
+  "sneaker": {
+    "sf3d": {
+      "iou": 0.918,
+      "flatness": 0.422,
+      "triangles": 26352
+    },
+    "triposr": {
+      "iou": 0.932,
+      "flatness": 0.445,
+      "triangles": 86840
+    },
+    "hunyuan": {
+      "iou": 0.681,
+      "flatness": 0.416,
+      "triangles": 40000
+    }
+  },
+  "suitcase": {
+    "sf3d": {
+      "iou": 0.913,
+      "flatness": 0.538,
+      "triangles": 29208
+    },
+    "triposr": {
+      "iou": 0.823,
+      "flatness": 0.591,
+      "triangles": 140416
+    },
+    "hunyuan": {
+      "iou": 0.912,
+      "flatness": 0.496,
+      "triangles": 40000
+    }
+  },
+  "toy": {
+    "sf3d": {
+      "iou": 0.834,
+      "flatness": 0.098,
+      "triangles": 3484
+    },
+    "triposr": {
+      "iou": 0.706,
+      "flatness": 0.353,
+      "triangles": 40668
+    },
+    "hunyuan": {
+      "iou": 0.414,
+      "flatness": 0.344,
+      "triangles": 40000
+    }
+  }
+}

@@ -22,7 +22,14 @@ from starlette.exceptions import HTTPException
 
 from .config import Settings
 from .fidelity import PhotoCamera
-from .images import MAX_MASK_BYTES, apply_reviewed_mask, foreground_preview, prepare_image
+from .images import (
+    MAX_MASK_BYTES,
+    SOURCE_EDGE,
+    SOURCE_NAME,
+    apply_reviewed_mask,
+    foreground_preview,
+    prepare_image,
+)
 from .jobs import Jobs, Runner, event, run_step, subprocess_runner
 from .mesh import document, load_mesh
 from .middleware import UploadBodyLimit
@@ -43,13 +50,13 @@ from .schemas import (
     InferenceHealth,
     Job,
     JobCreated,
-    MeshInfo,
     Model,
     ModelList,
     Share,
     SharedAsset,
+    ShareLink,
 )
-from .storage import Storage, utc
+from .storage import Storage, share_id, utc
 
 COOKIE = "vision3d_session"
 Mode = Literal["auto", "round", "box"]
@@ -408,6 +415,7 @@ def create_app(
         folder.mkdir(mode=0o700)
         try:
             await run_in_threadpool(prepare_image, raw, folder / "input.png")
+            await run_in_threadpool(prepare_image, raw, folder / SOURCE_NAME, SOURCE_EDGE)
             if foreground_mask is not None:
                 mask_bytes = await foreground_mask.read(MAX_MASK_BYTES + 1)
                 if len(mask_bytes) > MAX_MASK_BYTES:
@@ -462,7 +470,9 @@ def create_app(
             raise Failure("SCAN_MODE_UNAVAILABLE", "Scan mode needs Object Capture on the server's Mac.", 422)
         if not MIN_PHOTOS <= len(images) <= MAX_PHOTOS:
             raise Failure(
-                "INVALID_IMAGE", f"Upload between {MIN_PHOTOS} and {MAX_PHOTOS} photos of the same object.", 422
+                "INVALID_IMAGE",
+                f"Upload between {MIN_PHOTOS} and {MAX_PHOTOS} photos of the same object.",
+                422,
             )
         rate.check(upload_peer(request, settings.trusted_proxy_ips))
         queue = jobs(request)
@@ -580,7 +590,13 @@ def create_app(
                 raise Failure("CAPTURE_USED", "This link was already used or has expired.", 409)
 
         await start_job(
-            request, record["owner"], image, allow_external_processing, remove_background, claim=claim, mode=mode
+            request,
+            record["owner"],
+            image,
+            allow_external_processing,
+            remove_background,
+            claim=claim,
+            mode=mode,
         )
         return CaptureInfo(expires_at=utc(record["expires"]), received=True)
 
@@ -666,7 +682,8 @@ def create_app(
         write_placed(source, store.placed_path(model_id), transform)
         return {
             "placement": placement.model_dump(),
-            "measured_dimensions_m": dimensions(placement, vertices) if placement.measurement else None,
+            "measured_dimensions_m": dimensions(placement, vertices) if placement.measurements else None,
+            "measured_axes": placement.measured_axes,
             "photo_camera": move_camera(camera, transform).model_dump() if camera else None,
         }
 
@@ -693,11 +710,36 @@ def create_app(
             raise Failure("SHARING_UNAVAILABLE", "Sharing requires a configured public HTTPS origin.", 503)
         token, expiry = storage(request).share(model_id)
         return Share(
-            token=token, mobile_url=f"{settings.public_app.rstrip('/')}/ar/{token}", expires_at=utc(expiry)
+            token=token,
+            share_id=share_id(token),
+            mobile_url=f"{settings.public_app.rstrip('/')}/ar/{token}",
+            expires_at=utc(expiry),
         )
 
+    @api.get("/v1/models/{model_id}/shares", tags=["Shares"], responses=api_errors(403, 404))
+    async def list_shares(request: Request, model_id: str, key: Owner) -> list[ShareLink]:
+        require_model(request, model_id, key)
+        return [
+            ShareLink(share_id=link, expires_at=utc(expiry))
+            for link, expiry in storage(request).list_shares(model_id, key)
+        ]
+
     @api.delete(
-        "/v1/models/{model_id}/share/{token}", status_code=204, tags=["Shares"], responses=api_errors(403, 404)
+        "/v1/models/{model_id}/shares/{link}",
+        status_code=204,
+        tags=["Shares"],
+        responses=api_errors(403, 404),
+    )
+    async def revoke_share_link(request: Request, model_id: str, link: str, key: Owner) -> None:
+        require_model(request, model_id, key)
+        if not storage(request).revoke_share_id(model_id, key, link):
+            raise Failure("NOT_FOUND", "Share link not found.", 404)
+
+    @api.delete(
+        "/v1/models/{model_id}/share/{token}",
+        status_code=204,
+        tags=["Shares"],
+        responses=api_errors(403, 404),
     )
     async def revoke_share(request: Request, model_id: str, token: str, key: Owner) -> None:
         if not storage(request).revoke_share(model_id, key, token):
@@ -707,14 +749,18 @@ def create_app(
         record = storage(request).shared(token)
         if not record:
             raise Failure("NOT_FOUND", "Share link not found.", 404)
-        if record["expires"] <= time.time():
+        model, expires = record
+        if expires <= time.time():
             raise Failure("EXPIRED", "The share link expired.", 410)
         return SharedAsset(
-            model_id=record["id"],
-            name=record["name"],
-            expires_at=utc(record["expires"]),
-            appearance=MeshInfo.model_validate_json(record["info"]).appearance,
+            model_id=model.id,
+            name=model.name,
+            expires_at=utc(expires),
+            appearance=model.appearance,
             glb_url=f"{settings.base}/v1/share/{token}/glb",
+            measured_dimensions_m=model.measured_dimensions_m,
+            measured_axes=model.measured_axes,
+            unit=model.placement.unit,
         )
 
     @api.get("/v1/share/{token}", tags=["Shares"], responses=api_errors(404, 410))

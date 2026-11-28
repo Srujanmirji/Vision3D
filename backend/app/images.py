@@ -12,6 +12,9 @@ FORMATS = {"JPEG", "PNG", "WEBP"}
 MAX_PIXELS = 25_000_000
 MAX_EDGE = 8192
 OUTPUT_EDGE = 1024
+# A larger copy of the upload, used only to project photo colour onto single-photo textures.
+SOURCE_EDGE = 2048
+SOURCE_NAME = "source.png"
 MAX_MASK_BYTES = 1_100_000
 
 

@@ -1,5 +1,52 @@
 # Reconstruction benchmark
 
+## Engine comparison, 28 November 2026 (Phase 2)
+
+Apple M5, 16 GB, macOS. Identical inputs: the ten framed cutouts SF3D received in `verification/quality/runs/*-source.png` (five real photographs, five owner-supplied AI-generated images). Real inference only. Scripts: `verification/benchmark/run_triposr.py`, `run_hunyuan.py`, `score.py`; per-case sheets `verification/benchmark/<case>-engines.jpg` (SF3D and TripoSR unlit, Hunyuan as clay because it has no texture on this Mac).
+
+**Candidates checked before integration**
+
+| Engine | Licence | Runs on Apple silicon? | Downloaded | Status |
+|---|---|---|---|---|
+| Stable Fast 3D (current) | Stability AI Community (free under US$1M revenue) | Yes (CPU) | already installed | benchmarked |
+| TripoSR | MIT | Yes (MPS); `torchmcubes` does not build here, scikit-image marching cubes used instead | 1.7 GB | benchmarked |
+| Hunyuan3D-2mini | Tencent Hunyuan Community: **not licensed in the EU, UK or South Korea** | Shape: yes (MPS, fp16). Texture stage: no (CUDA rasteriser) | 4.3 GB (shape DiT + VAE) | benchmarked, shape only |
+| TRELLIS | MIT | No: needs an NVIDIA GPU with ≥16 GB (spconv, flash-attn, nvdiffrast, kaolin) | – | not runnable locally |
+| SPAR3D | Stability AI Community | Experimental MPS | – | gated on Hugging Face; this account has no access. Owner must request it. |
+| Hunyuan3D-2.1 | Tencent Hunyuan Community | Shape 10 GB VRAM, texture 21 GB CUDA | – | not runnable on 16 GB |
+
+No paid API was used.
+
+**Measurements** (SF3D / TripoSR / Hunyuan)
+
+| Case | Outline IoU* | Flatness | Seconds per image | Triangles |
+|---|---|---|---|---|
+| armchair | 0.89 / 0.85 / 0.81 | 0.72 / 0.73 / 0.80 | 19.0 / 4.6 / 60.3 | 39,700 / 196,666 / 40,000 |
+| chair | 0.75 / 0.77 / 0.56 | 0.54 / 0.55 / 0.52 | 24.9 / 3.9 / 53.5 | 19,253 / 97,162 / 40,000 |
+| shoe | 0.93 / 0.90 / 0.77 | 0.39 / 0.38 / 0.34 | 21.4 / 4.0 / 56.5 | 23,704 / 64,204 / 40,000 |
+| sneaker | 0.92 / 0.93 / 0.68 | 0.42 / 0.45 / 0.42 | 20.4 / 3.9 / 57.3 | 26,352 / 86,840 / 40,000 |
+| suitcase | 0.91 / 0.82 / 0.91 | 0.54 / 0.59 / 0.50 | 21.5 / 4.0 / 56.0 | 29,208 / 140,416 / 40,000 |
+| radio | 0.95 / 0.90 / 0.83 | 0.60 / 0.63 / 0.63 | 23.3 / 4.0 / 56.9 | 38,084 / 179,664 / 40,000 |
+| robot | 0.85 / 0.84 / 0.82 | 0.51 / 0.50 / 0.49 | 20.9 / 4.0 / 55.8 | 23,224 / 118,222 / 40,000 |
+| headphones | 0.91 / 0.91 / 0.65 | 0.27 / 0.32 / 0.50 | 22.4 / 4.0 / 57.2 | 23,808 / 94,076 / 40,000 |
+| bottle | 0.88 / 0.92 / 0.77 | 0.37 / 0.43 / 0.53 | 20.4 / 3.9 / 53.2 | 13,928 / 68,388 / 40,000 |
+| toy | 0.83 / 0.71 / 0.41 | 0.10 / 0.35 / 0.34 | 22.1 / 4.0 / 57.2 | 3,484 / 40,668 / 40,000 |
+
+Model load: SF3D not timed separately in this run (its seconds above are inference only), TripoSR 4.5 s, Hunyuan 34.9 s. Peak process memory: TripoSR 3617 MB, Hunyuan 3488 MB, plus Metal (unified) memory that RSS does not include; during the Hunyuan run the Mac used 14.6 of 15.4 GB swap with the live backend also loaded.
+
+\*Outline IoU here is the best of the 24 axis-aligned orientations with scale and centre fitted, orthographic — the same for every engine, but only approximate. It favours engines that keep the photo's camera frame (SF3D, TripoSR). Hunyuan squares the object to the axes, so a three-quarter photo can never line up and its IoU is understated. SF3D's true photo-camera IoU is 0.94–0.99. IoU says nothing about hidden sides.
+
+**Visual review of all ten sheets**
+
+- **Geometry, proportions, hidden sides: Hunyuan3D-2mini is clearly best.** Clean upright shapes already facing front: four tapered chair legs (SF3D and TripoSR both grow five blurry legs), a suitcase with ribs, handle and wheels, headphones with real ear-cup volume (SF3D makes a thin sheet), sneaker laces and sole. Even the cluttered toy gets volume.
+- **Colour and texture: SF3D.** It is the only engine here with a UV texture on a Mac, and with photo projection its observed colour is the photo's. TripoSR's vertex colours are desaturated and softer; Hunyuan has none.
+- **TripoSR:** fastest (about 4 s) but the weakest shapes: crumpled armchair surfaces, extra legs, 40k–197k triangles that need decimation for mobile.
+- **Mobile:** SF3D 3.5k–40k triangles with one texture; Hunyuan 40k after its face reducer; TripoSR needs reduction.
+
+**Decision.** SF3D stays the production engine, because a shippable model needs both shape and colour and only SF3D provides a texture on this hardware. Hunyuan3D-2mini has the best measured geometry, so the recommended next step is a hybrid: Hunyuan shape, UV-unwrapped, textured by projecting the photo with an estimated camera and filling hidden sides from SF3D's colour. That needs (1) the owner's acceptance of Tencent's licence, which excludes EU, UK and South Korea users, (2) camera estimation and mesh registration work, and (3) a memory test on the client's 8 GB M1 Air. It was not integrated in this pass.
+
+## Earlier pipeline benchmark
+
 28 November 2026. Every number here comes from real model runs on this Mac (Apple M5, 16 GB, CPU inference). No result is mocked.
 
 **Method:** `verification/audit-2026-11-28/scripts/bench.py` sends each photo through the real backend pipeline:

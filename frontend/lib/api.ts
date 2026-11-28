@@ -128,7 +128,17 @@ export interface ModelAsset {
   placement?: Placement;
   /** Set only after the owner enters a real measurement: width, height, depth in metres. */
   measured_dimensions_m?: [number, number, number] | null;
+  /** Which sides the owner measured; the other sides in measured_dimensions_m are proportional estimates. */
+  measured_axes?: MeasuredAxis[];
   photo_url?: string | null;
+  /** Set when the photo's own pixels were projected onto the texture. Hidden sides remain generated. */
+  texture_match?: TextureMatch | null;
+}
+
+export interface TextureMatch {
+  observed_fraction: number;
+  delta_e_before: number;
+  delta_e_after: number;
 }
 
 export type Vec3 = [number, number, number];
@@ -151,11 +161,22 @@ export interface Fidelity {
 
 export type MeasuredAxis = "width" | "height" | "depth";
 
+export type SizeUnit = "mm" | "cm" | "m" | "in";
+
+export interface Measurement {
+  axis: MeasuredAxis;
+  meters: number;
+}
+
 export interface Placement {
   /** Unit quaternion x, y, z, w. */
   rotation: [number, number, number, number];
   on_floor: boolean;
-  measurement: { axis: MeasuredAxis; meters: number } | null;
+  /** One measurement scales uniformly; more than one needs `stretch` (each measured side matched exactly). */
+  measurements: Measurement[];
+  stretch: boolean;
+  /** Only how sizes are displayed, here and on shared links. */
+  unit: SizeUnit;
 }
 
 export interface ModelListResponse {
@@ -175,8 +196,15 @@ export interface CaptureInfo {
 
 export interface ShareResponse {
   token: string;
+  share_id: string;
   mobile_url: string;
   expires_at?: string | null;
+}
+
+/** A live link as listed later: never the token, only an id to revoke it by. */
+export interface ShareLink {
+  share_id: string;
+  expires_at: string;
 }
 
 export interface SharedAssetResponse {
@@ -187,6 +215,9 @@ export interface SharedAssetResponse {
   expires_at?: string | null;
   appearance?: ModelAppearance;
   is_sample?: boolean;
+  measured_dimensions_m?: [number, number, number] | null;
+  measured_axes?: MeasuredAxis[];
+  unit?: SizeUnit;
 }
 
 /** auto: AI reconstruction. round: bottle/can/jar built from the silhouette with the photo wrapped on. */
@@ -559,6 +590,18 @@ export async function createShareLink(
       method: "POST",
       signal,
     }
+  );
+}
+
+export async function listShareLinks(modelId: string, signal?: AbortSignal): Promise<ShareLink[]> {
+  return requestJson<ShareLink[]>(`/v1/models/${encodeURIComponent(modelId)}/shares`, { signal });
+}
+
+export async function revokeShareLink(modelId: string, shareId: string, signal?: AbortSignal): Promise<void> {
+  await request(
+    `/v1/models/${encodeURIComponent(modelId)}/shares/${encodeURIComponent(shareId)}`,
+    { method: "DELETE", signal },
+    async () => undefined,
   );
 }
 

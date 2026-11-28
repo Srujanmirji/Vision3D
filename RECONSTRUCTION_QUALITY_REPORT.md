@@ -1,3 +1,69 @@
+# Reconstruction quality report
+
+## Root-cause investigation: green armchair (28 November 2026)
+
+Primary regression case: `verification/source-fidelity/inputs/generated/03-green-armchair.png`. This is an AI-generated product image supplied by the owner, not a photograph. No physical chair exists to measure. Evidence is in `verification/quality/armchair/`. The renders come from `verification/quality/views.mjs`, which shows six views with lighting and tone mapping off, so texture defects are separated from lighting defects.
+
+Mean fabric colour (sRGB 0–255, hue 0.12–0.30, saturation > 0.35) at each stage:
+
+| Stage | Mean RGB | HSV value |
+|---|---|---|
+| Source image | 81, 81, 35 | 0.32 |
+| Framed cutout sent to SF3D | 81, 81, 35 | 0.32 |
+| Texture baked by SF3D (stored in GLB) | 190, 183, 82 | 0.75 |
+| Rendered in the photo-match view | 182, 179, 74 | 0.71 |
+
+| Defect | Origin | Evidence |
+|---|---|---|
+| Dark olive fabric becomes bright yellow-green | **AI inference.** SF3D's `features` head is a sigmoid trained to predict de-lit albedo. It reads a dark fabric under soft light as a light material. | The input matches the source exactly, and the texture is 2.3× brighter in HSV value. No sRGB/linear conversion exists on the path: the albedo activation is `sigmoid`, not `lin2srgb`, and our code copies the texture bytes. The rendered value (0.71) is close to the texture (0.75), so viewer lighting and tone mapping are not the cause. Changing the lights cannot fix it. |
+| Blurry fabric weave and wood grain | **AI inference and texture generation.** The texture is decoded from a 1024² neural triplane field, not sampled from the photo. | Unlit render vs source: `current-six-views.jpg`. |
+| Hidden-side and underside smear | **Texture generation.** Areas the photo never shows are invented, with streaks along UV seams. | Bottom view in `current-six-views.jpg`. |
+| Model tilted and facing the wrong way | **Preprocessing / output frame.** SF3D returns the object in the photo camera's frame. An elevated 3/4 photo yields a model pitched about 20° and yawed about 45°, with its back facing +Z. Nothing in our pipeline stands it upright or turns it to face front. | The `front` (+Z) view shows the chair's back, and every view is tilted. |
+| Proportions | **Not visible from the photo side.** The outline overlap from the photo camera is 0.988, and width and height ratios are 1.00 and 1.005. Errors can only be in depth and hidden sides, which overlap cannot measure. | The six views show plausible arms, seat cushion and four legs. Depth ÷ width is 0.94. |
+| Size | **Product.** Centimetres only, a single measured axis, no mm/m/in, no per-axis adjustment, no dimension display. | `SourceFidelityPanel.tsx` |
+| Sharing | **Product.** An expiring token, QR code and copy link exist, and a revoke endpoint exists. There is no revoke control in the UI and no native share sheet, and clipboard failures are silently ignored. | `QrArDialog.tsx`, `main.py` share routes |
+
+**Proof the colour fix works (prototype, `verification/quality/project_prototype.py`).** The prototype projects the framed source pixels onto the mesh from the known photo camera. A z-buffer handles occlusion, the cosine of the viewing angle weights each texel, and texels the photo does not see are left alone. It also fits a 3×4 colour transform in linear RGB from the generated texels to the observed texels where the surface faces the camera, and applies that transform to the whole atlas so hidden sides and UV gutters get the same correction. On the armchair, 32% of texels are observed. Mean absolute error on observed texels drops from 78.4 to 12.4 (sRGB 0–255) using the colour correction alone. The runtime is 1.9 s on CPU. See `root-cause-colour.jpg` and `projected-six-views.jpg`.
+
+## Source-guided texture and upright pose: regression results (28 November 2026)
+
+Real SF3D inference through the production path: `finish_mesh` → `match_photo` (`backend/app/jobs.py`). The script is `verification/quality/regression.py`; the six-view sheets are `verification/quality/<case>-compare.jpg` (framed source | SF3D as generated | refined), rendered unlit by `verification/quality/views.mjs`. Five inputs are real photographs; five are AI-generated product images (no physical object exists, so nothing about them is a physical measurement).
+
+**Pipeline added**
+1. `backend/app/texture.py` projects the framed photo onto every texel the photo camera sees (z-buffer occlusion, eroded cutout, facing-angle weight from cos 0.1 to 0.5). Uploads keep a 2048-px copy (`source.png`); the worker reports its framing crop so the projection samples that copy, not the 1024-px input.
+2. Colour correction for everything else: the generated colours are clustered into four materials in Lab, and each gets its own linear-RGB gain (median observed ÷ generated on well-facing observed texels; clamped ×⅛–×8; soft blend between clusters). A first version used one free 3×4 affine fit and turned the chair's unseen back nearly black; it was replaced.
+3. Gutters are dilated so no stale colour bleeds at UV seams. Hidden texels stay generated; the UI says so: “Colours come from your photo on the N% of the surface it shows. Hidden sides are generated, colour-matched to the photo, and are not observed.”
+4. `backend/app/pose.py` stands the model on the largest downward hull face within 60° of the camera's down, aligns the footprint's minimum-area rectangle with the axes and turns the photographed side to +Z. The photo camera moves with it, so Match Photo View and the comparison still use the true camera.
+5. Results flatter than 0.15 (smallest ÷ largest principal extent) are not re-posed and are flagged `flat_reconstruction` with advice to retake the photo or use Scan mode.
+
+| Case | Kind | Observed | ΔE76 before → after correction | Outline IoU (photo camera) | Flags | SF3D + refine (s) |
+|---|---|---|---|---|---|---|
+| chair | real photo | 27% | 40.9 → 6.5 | 0.966 | – | 24.9 + 0.6 |
+| shoe | real photo | 22% | 28.9 → 9.0 | 0.980 | – | 21.4 + 0.7 |
+| bottle | real photo | 19% | 28.8 → 4.3 | 0.946 | – | 20.4 + 0.7 |
+| toy (cluttered) | real photo | 30% | 28.3 → 11.2 | 0.939 | flat_reconstruction | 22.1 + 0.6 |
+| headphones | real photo | 10% | 21.8 → 12.5 | 0.944 | – | 22.4 + 0.7 |
+| armchair | generated | 32% | 46.0 → 7.4 | 0.988 | – | 19.0 + 1.1 |
+| radio | generated | 43% | 14.4 → 7.6 | 0.991 | – | 23.3 + 1.2 |
+| sneaker | generated | 28% | 19.1 → 7.1 | 0.992 | – | 20.4 + 1.2 |
+| suitcase | generated | 32% | 31.5 → 5.3 | 0.986 | – | 21.5 + 1.2 |
+| robot | generated | 30% | 10.3 → 6.9 | 0.985 | – | 20.9 + 1.2 |
+
+ΔE is measured on observed, well-facing texels between the photo and the colour the model would have without projection; on those texels the stored colour is the photo itself. It is a proxy for how close hidden sides are, not a measurement of them. Outline IoU is unchanged by posing (same camera, moved with the model) and on its own proves nothing about depth or hidden sides.
+
+**Visual review (all ten sheets inspected)**
+- Armchair: dark olive fabric and wooden legs restored, upright, seat facing the default front. Fabric weave on the photographed side now comes from the photo.
+- Radio, robot, suitcase, sneaker, shoe: upright, photographed side forward, colours match the source.
+- Chair: correct dark brown suede; its unseen back is darker than the lit front, a plausible but unverified guess.
+- Headphones: only 10% of the surface is visible; the hidden inner side remains a generated beige.
+- Bottle: **defect.** A clear bottle cannot be represented by an opaque texture; the projection paints the dark background seen through it. Transparent objects remain unsupported.
+- Sneaker: **defect.** SF3D left a hole in the sole; posing cannot repair missing geometry.
+- Toy: **rejected.** Cluttered photo, SF3D produced a sheet (flatness 0.098). It is now flagged instead of being presented as a model.
+
+**Geometry (Phase 4).** All ten SF3D meshes are a single connected component (no floating fragments), nine are watertight, none is smoothed, and they are 3.5k–40k triangles, within the mobile budget. No cleanup step was added: there was nothing to remove, and component filtering would risk thin parts such as chair legs. The remaining geometry faults (sole hole, guessed hidden shapes) come from inference.
+
+**Rendering (Phase 5).** Viewer audit: three.js uses sRGB output and sRGB base-colour maps; model-viewer uses `tone-mapping="commerce"` (neutral, colour-preserving) with the neutral environment. The rendered fabric matched the stored texture (HSV value 0.71 vs 0.75), so lighting was never the cause. An **Unlit** view mode now shows the stored texture with no lights or tone mapping. Fixed in passing: with auto-rotate on, “Set Front from view” ignored the turntable angle and could save the wrong front.
+
 # Source-fidelity report
 
 28 November 2026, IST, on an Apple M5 Mac with 16 GB of memory. The earlier SF3D baseline and mask-review study follows in the second half of this file.

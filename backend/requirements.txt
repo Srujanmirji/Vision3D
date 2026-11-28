@@ -6,5 +6,6 @@ httpx==0.29.0
 Pillow==13.0.0
 numpy==2.5.5
 trimesh==5.2.2
+scipy==1.18.1
 xatlas==0.0.11
 fast-simplification==0.2.0

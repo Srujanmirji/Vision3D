@@ -6,7 +6,7 @@ export type CameraPreset =
   | "top"
   | "bottom";
 
-export type RenderMode = "textured" | "geometry" | "wireframe";
+export type RenderMode = "textured" | "unlit" | "geometry" | "wireframe";
 
 export type InteractionMode = "orbit" | "pan";
 

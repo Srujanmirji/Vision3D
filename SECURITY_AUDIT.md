@@ -1,5 +1,13 @@
 # Security audit
 
+## Sharing overhaul review (28 November 2026)
+
+- `GET /v1/models/{id}/shares` lists live links for an owned model as `share_id` + expiry. The id is the first 16 hex characters of the token's SHA-256 digest; tokens are never stored or returned after creation. Test: the listing does not contain the token.
+- `DELETE /v1/models/{id}/shares/{share_id}` requires the owner session and passes the same origin check as other writes; ids are validated as 16 lowercase hex characters before any query. A foreign or unknown id returns 404.
+- The public `GET /v1/share/{token}` adds only the owner's measured size, which sides were measured and the display unit. No owner, session or library data is exposed. Test: after clearing the owner's cookies, the shared view works and `/v1/models/{id}` and `/v1/models/{id}/shares` are refused; after revocation the link returns 404.
+- The copy-link fallback shows the link in a read-only field instead of failing silently; the native share sheet receives only the public link and model name.
+
+
 28 November 2026. The black-box probe (`verification/audit-2026-11-28/scripts/security_probe.py`) ran against an isolated backend on `127.0.0.1:8100`, so the live site was never attacked. That backend ran real uvicorn with a real Box-mode pipeline, `PUBLIC_APP_URL=https://example.test` and `SHARE_TTL_SECONDS=3`. Live-site checks were read-only GETs. The results are in `security-results.json`, and no secret value was printed or stored.
 
 ## Probe results: 25 of 25 PASS

@@ -1,5 +1,17 @@
 # Regression test report
 
+## Reconstruction quality overhaul — 28 November 2026
+
+**Automated (this Mac):** backend `ruff check`, `mypy app tests` clean; pytest 80 passed, 4 skipped. Frontend `tsc`, ESLint clean; Vitest 83 passed; `next build` passes.
+
+New tests: photo projection and colour correction (`test_texture_pose.py`), GLB texture swap, upright pose on tilted boxes, flat-result flag, enhancement failures keep the model, multi-side measurement and stretch, legacy single measurement, share listing and revocation by id, public view without owner cookies (`test_fidelity_placement.py`); size units, measured/estimated labels, unit conversion, multi-side validation (`placement.test.tsx`); native share, blocked copy, live links and revocation (`share-dialog.test.tsx`).
+
+**Real inference:** ten regression inputs through SF3D and the production refinement path (`verification/quality/regression.py`), six-view unlit sheets reviewed one by one (`verification/quality/*-compare.jpg`). Results and the defects that remain are in RECONSTRUCTION_QUALITY_REPORT.md.
+
+**Live browser (isolated API on 8391 with real SF3D, Next.js dev on 3391):** generated the armchair through the UI; colour note shown (32% observed); Unlit mode shows the stored dark olive texture; width 85 cm saved, height and depth shown as estimated; dimension labels W 85 cm / H ≈ 80.6 cm (estimated) / D ≈ 83 cm (estimated) in the viewer; at 375 px no horizontal scroll and every panel control has a 44 px target. Found and fixed: Set Front ignored the auto-rotate turntable angle.
+
+**Not run:** the public share page could not render on the local HTTP setup because it requires an HTTPS model URL (deliberate). Its size line is unit-tested and the share API is tested without owner cookies; a deployed HTTPS check is still needed. Physical AR was not tested (no device in this session).
+
 28 November 2026, branch `audit/independent-review` (from `main` at `206095c`).
 
 ## Automated suites

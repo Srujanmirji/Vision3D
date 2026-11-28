@@ -2,6 +2,10 @@
 
 28 November 2026, IST. The candidate is suitable for continued supervised rehearsal. It is not production-ready. The outstanding gates are a stable public origin and recorded physical acceptance on iPhone and Android.
 
+## Reconstruction quality overhaul (branch `feat/source-fidelity`)
+
+Not deployed. The live backend on port 8000 still runs the previous code; deployment needs the owner's approval. Changes: photo-projected texture with per-material colour correction, automatic upright and face-front pose, flat-result rejection, Unlit inspection mode, a new size system (four units, measured vs estimated sides, dimension labels), and sharing with native share, link listing and per-link revocation. SF3D stays the engine; see [benchmark](RECONSTRUCTION_BENCHMARK.md). Models generated before deployment keep the old texture and pose until regenerated. Physical AR with the new sizes is untested.
+
 ## Outstanding audit findings
 
 | Finding | Evidence and disposition |

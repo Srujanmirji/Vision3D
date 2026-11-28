@@ -7,16 +7,17 @@ import json
 import math
 import struct
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import trimesh
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .fidelity import PhotoCamera
 
 Axis = Literal["width", "height", "depth"]
 AXES: dict[Axis, int] = {"width": 0, "height": 1, "depth": 2}
+Unit = Literal["mm", "cm", "m", "in"]
 
 
 class Measurement(BaseModel):
@@ -25,15 +26,38 @@ class Measurement(BaseModel):
 
 
 class Placement(BaseModel):
-    """Quaternion (x, y, z, w) applied first, then the measured scale, then the floor offset."""
+    """Quaternion (x, y, z, w) applied first, then the measured scale, then the floor offset.
+
+    One measurement scales the model uniformly. With `stretch`, every measured side is matched exactly and
+    unmeasured sides take the geometric mean of the measured factors. `unit` is only how sizes are shown."""
 
     rotation: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
     on_floor: bool = False
-    measurement: Measurement | None = None
+    measurements: list[Measurement] = Field(default_factory=list, max_length=3)
+    stretch: bool = False
+    unit: Unit = "cm"
+
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_single_measurement(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "measurement" in data:
+            data = dict(data)
+            single = data.pop("measurement")
+            data.setdefault("measurements", [single] if single else [])
+        return data
+
+    @model_validator(mode="after")
+    def consistent_measurements(self) -> "Placement":
+        axes = [m.axis for m in self.measurements]
+        if len(set(axes)) != len(axes):
+            raise ValueError("measure each side at most once")
+        if len(axes) > 1 and not self.stretch:
+            raise ValueError("more than one measured side needs independent stretching")
+        return self
 
     @field_validator("rotation")
     @classmethod
-    def unit(cls, value: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    def unit_quaternion(cls, value: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
         norm = math.sqrt(sum(part * part for part in value))
         if not math.isfinite(norm) or abs(norm - 1) > 1e-3:
             raise ValueError("rotation must be a unit quaternion")
@@ -42,7 +66,16 @@ class Placement(BaseModel):
 
     @property
     def is_identity(self) -> bool:
-        return self.rotation == (0.0, 0.0, 0.0, 1.0) and not self.on_floor and self.measurement is None
+        return (
+            self.rotation == (0.0, 0.0, 0.0, 1.0)
+            and not self.on_floor
+            and not self.measurements
+            and self.unit == "cm"
+        )
+
+    @property
+    def measured_axes(self) -> list[Axis]:
+        return [m.axis for m in self.measurements]
 
 
 def matrix(placement: Placement, vertices: np.ndarray) -> np.ndarray:
@@ -56,10 +89,12 @@ def matrix(placement: Placement, vertices: np.ndarray) -> np.ndarray:
     ]
     rotated = vertices @ transform[:3, :3].T
     low, high = rotated.min(axis=0), rotated.max(axis=0)
-    if placement.measurement:
-        span = high[AXES[placement.measurement.axis]] - low[AXES[placement.measurement.axis]]
-        scale = placement.measurement.meters / span
-        transform = np.diag([scale, scale, scale, 1.0]) @ transform
+    if placement.measurements:
+        span = high - low
+        ratios = {AXES[m.axis]: m.meters / span[AXES[m.axis]] for m in placement.measurements}
+        uniform = float(np.exp(np.mean(np.log(list(ratios.values())))))
+        scale = np.array([ratios.get(axis, uniform) for axis in range(3)])
+        transform = np.diag([*scale, 1.0]) @ transform
         low, high = low * scale, high * scale
     if placement.on_floor:
         centre = (low + high) / 2

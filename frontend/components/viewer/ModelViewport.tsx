@@ -89,6 +89,7 @@ interface ModelViewportProps {
 
 const RENDER_MODES: readonly { id: RenderMode; label: string }[] = [
   { id: "textured", label: "Textured" },
+  { id: "unlit", label: "Unlit" },
   { id: "geometry", label: "Geometry" },
   { id: "wireframe", label: "Wireframe" },
 ];
@@ -118,6 +119,7 @@ export function ModelViewport({
   const [interactionMode, setInteractionMode] =
     useState<InteractionMode>("orbit");
   const [renderMode, setRenderMode] = useState<RenderMode>("textured");
+  const [showDimensions, setShowDimensions] = useState(false);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>("perspective");
   const [presetVersion, setPresetVersion] = useState(0);
   const [fov, setFov] = useState(DEFAULT_FOV_DEG);
@@ -734,6 +736,15 @@ export function ModelViewport({
                     matchPhoto && photo?.id === model.id ? { url: photo.url, opacity: overlayOpacity } : null
                   }
                   onAzimuthReader={handleAzimuthReader}
+                  dimensions={
+                    showDimensions && model
+                      ? {
+                          measured: model.measured_dimensions_m ?? null,
+                          measuredAxes: model.measured_axes ?? [],
+                          unit: model.placement?.unit ?? "cm",
+                        }
+                      : null
+                  }
                 />
 
                 {interactionMode === "pan" && (
@@ -815,6 +826,8 @@ export function ModelViewport({
           onOverlayOpacityChange={setOverlayOpacity}
           onModelChange={onModelChange}
           readAzimuth={() => azimuthReader.current()}
+          showDimensions={showDimensions}
+          onShowDimensionsChange={setShowDimensions}
         />
       ) : null}
 

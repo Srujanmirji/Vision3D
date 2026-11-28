@@ -12,7 +12,7 @@ from test_backend import colored_box, submit, terminal
 
 from app.config import Settings
 from app.fidelity import SF3D_CAMERA, compare, project
-from app.jobs import compare_with_photo
+from app.jobs import match_photo
 from app.main import create_app
 from app.mesh import document, finish_mesh, load_mesh
 from app.placement import Measurement, Placement, dimensions, matrix, move_camera
@@ -66,11 +66,28 @@ def test_comparison_needs_a_square_framed_photo() -> None:
 
 def test_measured_height_scales_uniformly_and_floor_rests_at_zero() -> None:
     vertices = box(0.6, 0.4, 0.3).vertices + (0.2, 0.1, 0.0)
-    placement = Placement(on_floor=True, measurement=Measurement(axis="height", meters=0.12))
+    placement = Placement(on_floor=True, measurements=[Measurement(axis="height", meters=0.12)])
     moved = trimesh.transform_points(vertices, matrix(placement, vertices))
     assert moved[:, 1].min() == pytest.approx(0) and moved[:, 1].max() == pytest.approx(0.12)
     assert dimensions(placement, vertices) == pytest.approx((0.18, 0.12, 0.09))
     assert moved[:, 0].mean() == pytest.approx(0) and moved[:, 2].mean() == pytest.approx(0)
+
+
+def test_stretch_matches_each_measured_side_and_estimates_the_rest() -> None:
+    vertices = box(0.6, 0.4, 0.3).vertices
+    measured = [Measurement(axis="width", meters=0.9), Measurement(axis="height", meters=0.4)]
+    placement = Placement(measurements=measured, stretch=True, unit="in")
+    width, height, depth = dimensions(placement, vertices)
+    assert (width, height) == pytest.approx((0.9, 0.4))
+    # Unmeasured depth takes the geometric mean of the measured factors (1.5 and 1.0).
+    assert depth == pytest.approx(0.3 * (1.5 * 1.0) ** 0.5)
+    assert placement.measured_axes == ["width", "height"] and not placement.is_identity
+    with pytest.raises(ValidationError):
+        Placement(measurements=measured)
+    with pytest.raises(ValidationError):
+        Placement(measurements=[measured[0], measured[0]], stretch=True)
+    legacy = Placement.model_validate({"measurement": {"axis": "depth", "meters": 0.5}})
+    assert legacy.measured_axes == ["depth"]
 
 
 def test_set_front_quarter_turn_swaps_width_and_depth_and_moves_photo_camera() -> None:
@@ -96,10 +113,43 @@ def test_compare_with_photo_keeps_framed_cutouts_and_drops_plain_photos(tmp_path
     info = finish_mesh(tmp_path / "raw.glb", model, 10_000_000, False)
     framed = tmp_path / "photo.png"
     photo_of(load_mesh(model)).save(framed)
-    kept = compare_with_photo(info, model, framed)
-    assert kept.photo_camera == SF3D_CAMERA and kept.fidelity and kept.fidelity.silhouette_iou > 0.97
+    kept = match_photo(info, model, framed, tmp_path / "source.png", None)
+    # The box already rests on its bottom; the pose turns its photographed side (-Z) to face +Z.
+    assert kept.photo_camera and kept.photo_camera.position == pytest.approx((0.0, 0.0, 1.6), abs=1e-9)
+    assert kept.fidelity and kept.fidelity.silhouette_iou > 0.97
     Image.new("RGB", (64, 32)).save(framed)
-    assert compare_with_photo(info, model, framed).photo_camera is None and not framed.exists()
+    assert match_photo(info, model, framed, tmp_path / "source.png", None).photo_camera is None
+    assert not framed.exists()
+
+
+def test_match_photo_flags_a_flat_result_and_does_not_repose_it(tmp_path: Path) -> None:
+    raw, model = tmp_path / "raw.glb", tmp_path / "model.glb"
+    colored_box(raw)
+    sheet = trimesh.load(raw, force="mesh")
+    sheet.apply_scale((0.6, 0.6, 0.02))  # type: ignore[no-untyped-call]
+    sheet.export(raw)  # type: ignore[no-untyped-call]
+    info = finish_mesh(raw, model, 10_000_000, False)
+    photo_of(load_mesh(model)).save(tmp_path / "photo.png")
+    result = match_photo(info, model, tmp_path / "photo.png", tmp_path / "source.png", None)
+    assert result.photo_camera == SF3D_CAMERA
+    assert result.fidelity and "flat_reconstruction" in result.fidelity.flags
+
+
+def test_match_photo_keeps_the_model_when_an_enhancement_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: object) -> None:
+        raise RuntimeError("pose failed")
+
+    monkeypatch.setattr("app.jobs.canonical_pose", broken)
+    monkeypatch.setattr("app.jobs.refine", broken)
+    model = tmp_path / "model.glb"
+    small_colored_box(tmp_path / "raw.glb")
+    info = finish_mesh(tmp_path / "raw.glb", model, 10_000_000, False)
+    photo_of(load_mesh(model)).save(tmp_path / "photo.png")
+    result = match_photo(info, model, tmp_path / "photo.png", tmp_path / "source.png", None)
+    assert result.photo_camera == SF3D_CAMERA and result.fidelity and result.texture_match is None
+    assert load_mesh(model).vertices.shape[0] > 0
 
 
 async def photo_runner(
@@ -108,7 +158,7 @@ async def photo_runner(
     small_colored_box(folder / "raw.glb")
     info = finish_mesh(folder / "raw.glb", folder / "model.glb", config.max_model, False)
     photo_of(load_mesh(folder / "model.glb")).save(folder / "photo.png")
-    return compare_with_photo(info, folder / "model.glb", folder / "photo.png")
+    return match_photo(info, folder / "model.glb", folder / "photo.png", folder / "source.png", None)
 
 
 def test_saved_placement_reaches_viewer_download_and_ar_share(tmp_path: Path) -> None:
@@ -117,7 +167,7 @@ def test_saved_placement_reaches_viewer_download_and_ar_share(tmp_path: Path) ->
     with TestClient(create_app(config, photo_runner), base_url=origin) as client:
         model = client.get(f"/v1/models/{terminal(client, submit(client))['model_id']}").json()
         key = model["id"]
-        assert model["photo_camera"]["position"] == [0.0, 0.0, -1.6]
+        assert model["photo_camera"]["position"] == pytest.approx([0.0, 0.0, 1.6], abs=1e-9)
         assert model["fidelity"]["flags"] == [] and model["measured_dimensions_m"] is None
         assert client.get(f"/v1/models/{key}/photo").headers["content-type"] == "image/png"
         original = client.get(f"/v1/models/{key}/glb").content
@@ -126,7 +176,7 @@ def test_saved_placement_reaches_viewer_download_and_ar_share(tmp_path: Path) ->
         placed = client.put(f"/v1/models/{key}/placement", json=body)
         assert placed.status_code == 200, placed.text
         assert placed.json()["measured_dimensions_m"] == pytest.approx([0.1875, 0.25, 0.375])
-        assert placed.json()["photo_camera"]["position"] == pytest.approx([-1.0, 0.125, 0.0])
+        assert placed.json()["photo_camera"]["position"] == pytest.approx([1.0, 0.125, 0.0], abs=1e-6)
         assert client.get(f"/v1/models/{key}").json()["placement"]["on_floor"] is True
 
         share = client.post(f"/v1/models/{key}/share").json()["token"]
@@ -136,6 +186,21 @@ def test_saved_placement_reaches_viewer_download_and_ar_share(tmp_path: Path) ->
             document(served, config.max_model)
             bounds = load_mesh(served).bounds
             assert bounds[0][1] == pytest.approx(0) and bounds[1][1] == pytest.approx(0.25)
+
+        # Owner sees live links by id only; a visitor without the owner's cookies gets the read-only view.
+        links = client.get(f"/v1/models/{key}/shares").json()
+        assert len(links) == 1 and share not in str(links)
+        owner_cookies = dict(client.cookies)
+        client.cookies.clear()
+        public = client.get(f"/v1/share/{share}").json()
+        assert public["measured_axes"] == ["height"] and public["unit"] == "cm"
+        assert public["measured_dimensions_m"] == pytest.approx([0.1875, 0.25, 0.375])
+        assert client.get(f"/v1/models/{key}").status_code in (401, 403, 404)
+        assert client.get(f"/v1/models/{key}/shares").status_code in (401, 403, 404)
+        client.cookies.update(owner_cookies)
+        assert client.delete(f"/v1/models/{key}/shares/{'0' * 16}").status_code == 404
+        assert client.delete(f"/v1/models/{key}/shares/{links[0]['share_id']}").status_code == 204
+        assert client.get(f"/v1/share/{share}").status_code == 404
 
         reset = client.put(f"/v1/models/{key}/placement", json={})
         assert reset.json()["placement"]["on_floor"] is False
