@@ -5,7 +5,8 @@
   "buildCommand": "corepack pnpm build",
   "git": {
     "deploymentEnabled": {
-      "feat/four-photo-fidelity": false
+      "feat/four-photo-fidelity": false,
+      "codex/guided-capture": false
     }
   }
 }
