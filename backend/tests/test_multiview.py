@@ -142,3 +142,37 @@ def test_better_shape_is_opt_in_per_photo_job(tmp_path: Path) -> None:
             assert sent.status_code == 202, sent.text
             assert terminal(client, sent.json()["job_id"])["status"] == "succeeded"
     assert asked == [False, True]
+
+
+def test_four_photos_may_together_exceed_the_single_photo_limit(tmp_path: Path) -> None:
+    """Regression: four-photo uploads were held to one photo's size limit, which cut phones off mid-upload."""
+    from io import BytesIO
+
+    async def runner(
+        provider: Provider, folder: Path, remove: bool, config: Settings, stage: Callable[[str], None]
+    ) -> MeshInfo:
+        colored_box(folder / "raw.glb")
+        return finish_mesh(folder / "raw.glb", folder / "model.glb", config.max_model, False)
+
+    def noisy_jpeg() -> bytes:
+        out = BytesIO()
+        Image.fromarray(np.random.default_rng(1).integers(0, 255, (420, 420, 3), dtype=np.uint8)).save(
+            out, format="JPEG", quality=95
+        )
+        return out.getvalue()
+
+    data = noisy_jpeg()
+    home = tmp_path / "hunyuan"
+    (home / "venv" / "bin").mkdir(parents=True)
+    (home / "venv" / "bin" / "python").touch()
+    (home / "Hunyuan3D-2").mkdir()
+    origin = "https://vision.example.com"
+    limit = len(data) + 20_000  # one photo fits; four together are well over
+    config = Settings(data=tmp_path / "d", hunyuan_home=home, public_app=origin, max_upload=limit)
+    files = {view: (f"{view}.jpg", data, "image/jpeg") for view in ("front", "left", "back", "right")}
+    with TestClient(create_app(config, runner), base_url=origin) as client:
+        assert client.post("/v1/views", files=files, headers={"Origin": origin}).status_code == 202
+        token = client.post("/v1/captures").json()["token"]
+        client.cookies.clear()
+        sent = client.post(f"/v1/captures/{token}/views", files=files, headers={"Origin": origin})
+        assert sent.status_code == 202, sent.text

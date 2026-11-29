@@ -1,4 +1,4 @@
-import { shrinkForUpload } from "./uploadImage";
+import { shrinkForUpload, VIEW_UPLOAD_MAX_EDGE } from "./uploadImage";
 
 export type JobStatus = "queued" | "processing" | "succeeded" | "failed";
 
@@ -502,7 +502,7 @@ export type FourViews = Partial<Record<ViewName, File>>;
 export async function createViewsJob(views: FourViews, signal?: AbortSignal): Promise<JobCreatedResponse> {
   const formData = new FormData();
   for (const [view, file] of Object.entries(views)) {
-    if (file) formData.append(view, await shrinkForUpload(file));
+    if (file) formData.append(view, await shrinkForUpload(file, VIEW_UPLOAD_MAX_EDGE));
   }
   return requestJson<JobCreatedResponse>("/v1/views", { method: "POST", body: formData, signal }, SCAN_UPLOAD_TIMEOUT_MS);
 }
@@ -645,7 +645,7 @@ export async function createCapture(signal?: AbortSignal): Promise<CaptureSessio
 export async function sendViewsCapture(token: string, views: FourViews, signal?: AbortSignal): Promise<CaptureInfo> {
   const formData = new FormData();
   for (const [view, file] of Object.entries(views)) {
-    if (file) formData.append(view, await shrinkForUpload(file));
+    if (file) formData.append(view, await shrinkForUpload(file, VIEW_UPLOAD_MAX_EDGE));
   }
   return requestJson<CaptureInfo>(`/v1/captures/${encodeURIComponent(token)}/views`, {
     method: "POST", body: formData, credentials: "omit", signal,

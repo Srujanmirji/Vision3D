@@ -63,6 +63,7 @@ Mode = Literal["auto", "round", "box"]
 LOCAL_KINDS = ("sf3d", "local", "round", "box", "scan", "import", "views", "improve")  # providers that keep photos on this machine
 GLB = "model/gltf-binary"
 SCAN_BODY_LIMIT = 200_000_000  # a full photo set; the browser shrinks each photo before upload
+VIEWS_PHOTOS = 4  # four-photo uploads (desktop and phone) carry up to four photos in one request
 DOWNLOAD: dict[int | str, dict[str, Any]] = {
     200: {"content": {GLB: {"schema": {"type": "string", "format": "binary"}}}},
     206: {
@@ -202,7 +203,7 @@ def create_app(
     )
     allowed_origin = settings.public_app.rstrip("/") if settings.public_app else settings.local_origin
     api.add_middleware(
-        UploadBodyLimit, limit=settings.max_upload + 64 * 1024, path_limits={"/v1/scans": SCAN_BODY_LIMIT}
+        UploadBodyLimit, limit=settings.max_upload + 64 * 1024, path_limits={"/v1/scans": SCAN_BODY_LIMIT, "*/views": VIEWS_PHOTOS * settings.max_upload + 64 * 1024}
     )
     api.add_middleware(
         CORSMiddleware,
