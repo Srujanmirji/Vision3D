@@ -8,6 +8,7 @@ import {
   getCaptureInfo,
   sendCapture,
   sendViewsCapture,
+  Vision3DApiError,
   type FourViews,
   type GenerationMode,
 } from "@/lib/api";
@@ -40,6 +41,8 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
   // Round and box modes always run on the server's own machine, so they never need consent.
   const consentRequired = externalProcessing && mode === "auto";
   const [error, setError] = useState<string | null>(null);
+  // What the browser reported, shown small under the error so a failed send can be diagnosed from a screenshot.
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
   // Four-photo links (?views=1) ask for front, left, back and right, when the server supports them.
   const [askedForViews, setAskedForViews] = useState(false);
   const [fourViewMode, setFourViewMode] = useState(false);
@@ -107,6 +110,7 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
     if (viewsMode ? !viewsReady : !photo || (consentRequired && !consent)) return;
     setStage("sending");
     setError(null);
+    setErrorDetail(null);
     try {
       if (viewsMode) await sendViewsCapture(token, views);
       else if (photo) await sendCapture(token, photo.file, { allow_external_processing: consent, mode });
@@ -119,6 +123,14 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
       } else {
         const friendly = friendlyError(failure);
         setError(`${friendly.title}. ${friendly.message}`);
+        const sent = Object.values(viewsMode ? views : {}).reduce((sum, file) => sum + (file?.size ?? 0), 0);
+        setErrorDetail(
+          [
+            err instanceof Vision3DApiError ? `${err.code} ${err.status || ""} ${err.detail ?? ""}`.trim() : String(err),
+            `${viewsMode ? viewCount : 1} photo(s), ${(sent / 1e6).toFixed(1)} MB chosen`,
+            `online=${navigator.onLine}`,
+          ].join(" · "),
+        );
         setStage("ready");
       }
     }
@@ -185,6 +197,7 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
             </div>
             <FourViewPicker value={views} onChange={setViews} disabled={stage === "sending"} />
             {error && <AlertBanner tone="error">{error}</AlertBanner>}
+            {errorDetail && <p className="break-words font-mono text-[11px] text-ink-muted">Detail: {errorDetail}</p>}
             <p className="text-xs text-ink-secondary">
               Your photos are processed on the Vision3D server only (location data removed). The top and bottom are
               inferred, not photographed.

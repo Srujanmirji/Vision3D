@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Vision3DApiError } from "@/lib/api";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const api = vi.hoisted(() => ({
@@ -49,5 +50,24 @@ describe("phone four-photo capture", () => {
       render(<Page params={Promise.resolve({ token: "tok" })} />);
     });
     await waitFor(() => expect(screen.getByRole("heading", { name: "Take a photo for your 3D model" })).toBeInTheDocument());
+  });
+
+  it("shows what the browser reported when sending fails", async () => {
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:view"), revokeObjectURL: vi.fn() });
+    window.history.replaceState(null, "", "/capture/tok?views=1");
+    api.checkHealth.mockResolvedValue({ status: "ok", four_view_mode: true });
+    api.getCaptureInfo.mockResolvedValue({ expires_at: new Date(Date.now() + 600_000).toISOString(), received: false });
+    api.sendViewsCapture.mockRejectedValue(
+      new Vision3DApiError("NETWORK_ERROR", "Cannot reach", 0, "TypeError: Load failed"),
+    );
+    const { default: Page } = await import("@/app/capture/[token]/page");
+    await act(async () => {
+      render(<Page params={Promise.resolve({ token: "tok" })} />);
+    });
+    await screen.findByRole("heading", { name: "Take four photos of the object" });
+    fireEvent.change(screen.getByLabelText("Front photo (required)"), { target: { files: [jpeg("f.jpg")] } });
+    fireEvent.change(screen.getByLabelText("Back photo"), { target: { files: [jpeg("b.jpg")] } });
+    fireEvent.click(screen.getByRole("button", { name: "Send 2 photos to computer" }));
+    expect(await screen.findByText(/NETWORK_ERROR.*TypeError: Load failed.*2 photo\(s\)/)).toBeInTheDocument();
   });
 });

@@ -35,12 +35,15 @@ export interface ApiErrorPayload {
 export class Vision3DApiError extends Error {
   readonly code: ApiErrorCode;
   readonly status: number;
+  /** For network failures: what the browser itself reported, e.g. "TypeError: Load failed". */
+  readonly detail?: string;
 
-  constructor(code: ApiErrorCode, message: string, status = 0) {
+  constructor(code: ApiErrorCode, message: string, status = 0, detail?: string) {
     super(message);
     this.name = "Vision3DApiError";
     this.code = code;
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -401,7 +404,12 @@ async function request<T>(
       );
     }
     if (error instanceof Vision3DApiError) throw error;
-    throw new Vision3DApiError("NETWORK_ERROR", "Cannot reach the Vision3D backend or read its response.");
+    throw new Vision3DApiError(
+      "NETWORK_ERROR",
+      "Cannot reach the Vision3D backend or read its response.",
+      0,
+      error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+    );
   } finally {
     dispose();
   }
