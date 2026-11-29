@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Vision3DApiError } from "@/lib/api";
+import QRCode from "qrcode";
 
 const api = vi.hoisted(() => ({
   createCapture: vi.fn(),
@@ -66,6 +67,24 @@ describe("PhoneCaptureDialog (desktop)", () => {
     render(<PhoneCaptureDialog open onClose={() => {}} onJob={vi.fn()} />);
     expect(await screen.findByText(/valid expiring HTTPS link/)).toBeInTheDocument();
     expect(screen.queryByAltText(/QR code/)).not.toBeInTheDocument();
+  });
+
+  it("encodes a guided link that still uses the multiview capture session", async () => {
+    const { PhoneCaptureDialog } = await import("@/components/upload/PhoneCaptureDialog");
+    api.createCapture.mockResolvedValue({
+      token: "guided-token", capture_url: "https://vision3d.example.com/capture/guided-token", expires_at: inMinutes(10),
+    });
+    api.getCaptureJob.mockResolvedValue(null);
+    const qr = vi.spyOn(QRCode, "toDataURL");
+    try {
+      render(<PhoneCaptureDialog open guided onClose={vi.fn()} onJob={vi.fn()} />);
+      await screen.findByAltText(/QR code that opens the phone camera page/);
+      expect(qr).toHaveBeenCalledWith(
+        "https://vision3d.example.com/capture/guided-token?views=1&guided=1", expect.any(Object)
+      );
+    } finally {
+      qr.mockRestore();
+    }
   });
 
   it("explains that phone capture needs the public site", async () => {

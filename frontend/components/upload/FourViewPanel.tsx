@@ -12,6 +12,7 @@ export interface FourViewPanelProps {
   disabled?: boolean;
   foregroundPreview?: boolean;
   detailViews?: boolean;
+  initialViews?: FourViews;
   onJob: (jobId: string) => void;
 }
 
@@ -73,8 +74,8 @@ function CutoutPreview({ views, onClose }: { views: FourViews; onClose: () => vo
   );
 }
 
-export function FourViewPanel({ disabled = false, foregroundPreview = false, detailViews = false, onJob }: FourViewPanelProps) {
-  const [views, setViews] = useState<FourViews>({});
+export function FourViewPanel({ disabled = false, foregroundPreview = false, detailViews = false, initialViews = {}, onJob }: FourViewPanelProps) {
+  const [views, setViews] = useState<FourViews>(initialViews);
   const [busy, setBusy] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);

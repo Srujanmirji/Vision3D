@@ -16,6 +16,7 @@ interface PhoneCaptureDialogProps {
   onJob: (jobId: string) => void;
   /** Ask the phone for front, left, back and right photos instead of one. */
   views?: boolean;
+  guided?: boolean;
 }
 
 interface Pairing {
@@ -30,7 +31,7 @@ function minutesLeft(expiresAt: number): string {
   return ms <= 0 ? "Expired" : `${Math.ceil(ms / 60000)} min left`;
 }
 
-export function PhoneCaptureDialog({ open, onClose, onJob, views = false }: PhoneCaptureDialogProps) {
+export function PhoneCaptureDialog({ open, onClose, onJob, views = false, guided = false }: PhoneCaptureDialogProps) {
   const [pairing, setPairing] = useState<Pairing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
@@ -57,7 +58,8 @@ export function PhoneCaptureDialog({ open, onClose, onJob, views = false }: Phon
         ) {
           throw new Error("The server did not return a valid expiring HTTPS link.");
         }
-        if (views) target.searchParams.set("views", "1");
+        if (views || guided) target.searchParams.set("views", "1");
+        if (guided) target.searchParams.set("guided", "1");
         const qrImage = await QRCode.toDataURL(target.href, {
           margin: 4,
           width: 220,
@@ -78,7 +80,7 @@ export function PhoneCaptureDialog({ open, onClose, onJob, views = false }: Phon
       }
     })();
     return () => controller.abort();
-  }, [open, attempt, views]);
+  }, [open, attempt, views, guided]);
 
   // Wait for the phone's photo; hand the job over as soon as it exists.
   useEffect(() => {
@@ -123,7 +125,7 @@ export function PhoneCaptureDialog({ open, onClose, onJob, views = false }: Phon
     <Dialog
       open={open}
       onClose={onClose}
-      title={views ? "Take the four photos with your phone" : "Take the photo with your phone"}
+      title={guided ? "Open Guided Capture on your phone" : views ? "Take the four photos with your phone" : "Take the photo with your phone"}
       eyebrow={
         <>
           <Smartphone className="h-3.5 w-3.5" />
@@ -131,7 +133,9 @@ export function PhoneCaptureDialog({ open, onClose, onJob, views = false }: Phon
         </>
       }
       description={
-        views
+        guided
+          ? "Scan the code to follow the camera guide. Your finished model will appear here."
+          : views
           ? "Scan the code with your phone camera, take front, left, back and right photos there, and the model will appear here."
           : "Scan the code with your phone camera, take the photo there, and it will appear here."
       }

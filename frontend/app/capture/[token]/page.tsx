@@ -13,6 +13,7 @@ import {
   type GenerationMode,
 } from "@/lib/api";
 import { FourViewPicker } from "@/components/upload/FourViewPicker";
+import { GuidedCapture } from "@/components/upload/guided/GuidedCapture";
 import { DEFAULT_MAX_UPLOAD_BYTES, validateImageFile, type ValidatedImageInfo } from "@/lib/validation";
 import { PhotoTips } from "@/components/upload/PhotoTips";
 import { availableModes, ShapeModeSelect } from "@/components/upload/ShapeModeSelect";
@@ -43,15 +44,22 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
   const [error, setError] = useState<string | null>(null);
   // Four-photo links (?views=1) ask for front, left, back and right, when the server supports them.
   const [askedForViews, setAskedForViews] = useState(false);
+  const [askedForGuide, setAskedForGuide] = useState(false);
+  const [healthChecked, setHealthChecked] = useState(false);
+  const [ownPhotos, setOwnPhotos] = useState(false);
   const [fourViewMode, setFourViewMode] = useState(false);
   const [detailViews, setDetailViews] = useState(false);
+  const [foregroundPreview, setForegroundPreview] = useState(false);
   const [views, setViews] = useState<FourViews>({});
   const viewsMode = askedForViews && fourViewMode;
+  const guidedMode = viewsMode && askedForGuide && !ownPhotos;
   const viewCount = Object.keys(views).length;
   const viewsReady = hasShapePhotos(views);
 
   useEffect(() => {
-    setAskedForViews(new URLSearchParams(window.location.search).get("views") === "1");
+    const query = new URLSearchParams(window.location.search);
+    setAskedForViews(query.get("views") === "1");
+    setAskedForGuide(query.get("guided") === "1");
   }, []);
 
   useEffect(() => {
@@ -86,8 +94,10 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
         setModes(availableModes(health));
         setFourViewMode(Boolean(health.four_view_mode));
         setDetailViews(Boolean(health.surface_detail_views));
+        setForegroundPreview(Boolean(health.foreground_preview));
       })
-      .catch(() => {}); // keep asking for consent if the check fails
+      .catch(() => {}) // keep asking for consent if the check fails
+      .finally(() => { if (!controller.signal.aborted) setHealthChecked(true); });
     return () => controller.abort();
   }, []);
 
@@ -106,12 +116,12 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
     setPhoto(result.data);
   }
 
-  async function send() {
-    if (viewsMode ? !viewsReady : !photo || (consentRequired && !consent)) return;
+  async function send(selected = views) {
+    if (viewsMode ? !hasShapePhotos(selected) : !photo || (consentRequired && !consent)) return;
     setStage("sending");
     setError(null);
     try {
-      if (viewsMode) await sendViewsCapture(token, views);
+      if (viewsMode) await sendViewsCapture(token, selected);
       else if (photo) await sendCapture(token, photo.file, { allow_external_processing: consent, mode });
       setStage("sent");
     } catch (err) {
@@ -120,9 +130,10 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
         setClosedReason(failure.message);
         setStage("closed");
       } else {
+        setStage("ready");
+        if (guidedMode) throw err;
         const friendly = friendlyError(failure);
         setError(`${friendly.title}. ${friendly.message}`);
-        setStage("ready");
       }
     }
   }
@@ -154,10 +165,16 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
           onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ""; }}
         />
 
-        {stage === "checking" && (
+        {(stage === "checking" || (stage === "ready" && askedForGuide && !healthChecked)) && (
           <div className="flex justify-center py-16">
             <Spinner label="Checking the code" />
           </div>
+        )}
+
+        {stage === "ready" && askedForGuide && healthChecked && !fourViewMode && (
+          <AlertBanner tone="error" title="Guided Capture unavailable">
+            The server could not confirm four-photo generation. Try opening the link again when the server is ready.
+          </AlertBanner>
         )}
 
         {stage === "closed" && (
@@ -177,7 +194,17 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
           </section>
         )}
 
-        {(stage === "ready" || stage === "sending") && viewsMode && (
+        {(stage === "ready" || stage === "sending") && guidedMode && (
+          <>
+            <h1 className="text-lg font-semibold">Guided Capture</h1>
+            <p className="text-xs text-ink-secondary">Cut-outs and generation are processed on the Vision3D server.</p>
+            <GuidedCapture views={views} onChange={setViews} onUseOwn={() => setOwnPhotos(true)}
+              foregroundPreview={foregroundPreview} detailViews={detailViews} onSubmit={send}
+              submitLabel="Send photos to computer" />
+          </>
+        )}
+
+        {(stage === "ready" || stage === "sending") && viewsMode && !guidedMode && (
           <>
             <div>
               <h1 className="text-lg font-semibold">Photograph the object from several sides</h1>
@@ -204,7 +231,7 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
           </>
         )}
 
-        {(stage === "ready" || stage === "sending") && !viewsMode && (
+        {(stage === "ready" || stage === "sending") && !viewsMode && !askedForGuide && (
           <>
             <div>
               <h1 className="text-lg font-semibold">Take a photo for your 3D model</h1>
