@@ -14,11 +14,20 @@ class UploadBodyLimit:
         self.limit = limit
         self.path_limits = path_limits or {}
 
+    def limit_for(self, path: str) -> int:
+        """Exact paths first; keys starting with "*" match any path ending with the rest (for token paths)."""
+        if path in self.path_limits:
+            return self.path_limits[path]
+        for key, limit in self.path_limits.items():
+            if key.startswith("*") and path.endswith(key[1:]):
+                return limit
+        return self.limit
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["method"] != "POST":
             await self.app(scope, receive, send)
             return
-        limit = self.path_limits.get(scope["path"], self.limit)
+        limit = self.limit_for(scope["path"])
         length = Headers(scope=scope).get("content-length", "")
         if length.isascii() and length.isdecimal() and (len(length) > 20 or int(length) > limit):
             error = Error(code="INVALID_IMAGE", message="The upload exceeds the size limit.")

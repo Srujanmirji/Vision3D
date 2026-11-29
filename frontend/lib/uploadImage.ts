@@ -4,6 +4,11 @@
  * Re-encode to at most UPLOAD_MAX_EDGE px before sending (2x headroom over the backend size).
  */
 export const UPLOAD_MAX_EDGE = 2048;
+/**
+ * Four-photo uploads go through the hosting proxy, which rejects request bodies over about 4.5 MB. The server
+ * uses each view at 1024 px, so sending that size keeps four photos well inside the limit.
+ */
+export const VIEW_UPLOAD_MAX_EDGE = 1024;
 
 /** Largest original photo accepted in the browser; it is shrunk before upload, where the server limit applies. */
 export const ORIGINAL_PHOTO_MAX_BYTES = 30 * 1024 * 1024;
@@ -14,8 +19,8 @@ export function originalPhotoLimit(serverMaxBytes: number): number {
 }
 const JPEG_QUALITY = 0.9;
 
-function scaledSize(width: number, height: number): { width: number; height: number } {
-  const scale = Math.min(1, UPLOAD_MAX_EDGE / Math.max(width, height));
+function scaledSize(width: number, height: number, maxEdge: number): { width: number; height: number } {
+  const scale = Math.min(1, maxEdge / Math.max(width, height));
   return { width: Math.round(width * scale), height: Math.round(height * scale) };
 }
 
@@ -27,13 +32,13 @@ function encode(canvas: HTMLCanvasElement, type: string): Promise<Blob | null> {
  * Return a smaller copy of the photo for upload, or the original when it is already small
  * or the browser cannot re-encode it. Canvas re-encoding also drops EXIF location data.
  */
-export async function shrinkForUpload(file: File): Promise<File> {
+export async function shrinkForUpload(file: File, maxEdge: number = UPLOAD_MAX_EDGE): Promise<File> {
   if (typeof createImageBitmap !== "function" || typeof document === "undefined") return file;
   let bitmap: ImageBitmap | null = null;
   try {
     // "from-image" applies the camera's EXIF rotation so portrait photos stay upright.
     bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const { width, height } = scaledSize(bitmap.width, bitmap.height);
+    const { width, height } = scaledSize(bitmap.width, bitmap.height, maxEdge);
     const keepAlpha = file.type === "image/png";
     if (width === bitmap.width && height === bitmap.height && file.size <= 1_500_000) return file;
 
