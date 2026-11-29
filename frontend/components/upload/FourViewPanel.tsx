@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Camera, ScanLine, Smartphone } from "lucide-react";
 import { AlertBanner, Button, Dialog } from "@/components/ui";
-import { createViewsJob, formatUserError, previewForeground, type FourViews, type ViewName } from "@/lib/api";
+import { createViewsJob, formatUserError, hasShapePhotos, previewForeground, type FourViews, type ViewName } from "@/lib/api";
 import { askToNotify } from "@/lib/notify";
 import { FourViewPicker, VIEW_SLOTS } from "./FourViewPicker";
 import { PhoneCaptureDialog } from "./PhoneCaptureDialog";
@@ -11,6 +11,7 @@ import { PhoneCaptureDialog } from "./PhoneCaptureDialog";
 export interface FourViewPanelProps {
   disabled?: boolean;
   foregroundPreview?: boolean;
+  detailViews?: boolean;
   onJob: (jobId: string) => void;
 }
 
@@ -72,14 +73,14 @@ function CutoutPreview({ views, onClose }: { views: FourViews; onClose: () => vo
   );
 }
 
-export function FourViewPanel({ disabled = false, foregroundPreview = false, onJob }: FourViewPanelProps) {
+export function FourViewPanel({ disabled = false, foregroundPreview = false, detailViews = false, onJob }: FourViewPanelProps) {
   const [views, setViews] = useState<FourViews>({});
   const [busy, setBusy] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const count = Object.keys(views).length;
-  const ready = Boolean(views.front) && count >= 2;
+  const ready = hasShapePhotos(views);
 
   async function submit() {
     askToNotify();
@@ -109,6 +110,7 @@ export function FourViewPanel({ disabled = false, foregroundPreview = false, onJ
           setViews(next);
         }}
         disabled={disabled || busy}
+        detailViews={detailViews}
       />
       {count > 0 && !ready ? (
         <p className="text-xs text-red-300">Add the front photo and at least one more side.</p>

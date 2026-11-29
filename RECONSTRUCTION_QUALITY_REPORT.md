@@ -44,6 +44,14 @@ cd backend
 
 The owner was asked for original front, left, back and right photos of the same round bottle at approximate turns of 0°, 80°, 170° and 250°. The live Hunyuan3D-2mv comparison is pending receipt of the photos. The two texture passes should use the same generated shape and prepared cut-outs, then render both GLBs with `node verification/quality/views.mjs <model.glb> <contact-sheet.jpg>` in default Unlit mode. The synthetic cylinder measurements above cover texture alignment and fill under controlled conditions.
 
+### Optional top and bottom angles
+
+Desktop and phone capture offer optional top and bottom photos under **Add more angles**, with the same front-plus-one-side requirement. The extra images are segmented and used for texture projection onto the existing Hunyuan mesh. The health response advertises support and model metadata records which photos supplied visible texels.
+
+On a synthetic rectangular mesh with known side and end colours, coverage increased from **62.0% to 93.9%** of the UV atlas texels lying on the mesh. The mean CIE76 difference at sampled top triangle centres fell from **95.39 to 0.00**. At the bottom it fell from **81.39 to 0.00**. Vertices and triangles matched exactly. Both GLBs were also rendered with the six-view Unlit helper. The remaining uncovered texels include projection margins at the silhouette. This test measures simple surface-colour recovery under controlled conditions.
+
+The local production browser check covered the keyboard disclosure, visible focus and photo selection at 375 px and 1280 px. API tests covered six-file requests on both routes and an invalid front-plus-top combination. Real-photo acceptance still needs the four side photos and, if available, straight-on top and bottom shots of the same bottle.
+
 ## Root-cause investigation: green armchair (28 November 2026)
 
 Primary regression case: `verification/source-fidelity/inputs/generated/03-green-armchair.png`. This is an AI-generated product image supplied by the owner, not a photograph. No physical chair exists to measure. Evidence is in `verification/quality/armchair/`. The renders come from `verification/quality/views.mjs`, which shows six views with lighting and tone mapping off, so texture defects are separated from lighting defects.

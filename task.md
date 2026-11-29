@@ -8,6 +8,7 @@ Mark tasks complete only after verification.
 - [x] Add a nonblocking blur warning and preview selected cut-outs when the backend supports it. Eight real foreground requests returned 200 across 375 px and 1280 px Chromium checks.
 - [x] Calibrate Studio Textured exposure at 0.95. On the measured sneaker, Textured averaged +3.6% brightness and +4.1% saturation relative to Unlit.
 - [x] Run Ruff, strict mypy and pytest (94 passed, 4 skipped), TypeScript, ESLint, Vitest (100 passed), and an isolated Next.js production build.
+- [x] Add optional Top and Bottom texture photos on desktop and phone. The fixed synthetic mesh increased observed texture coverage from 62.0% to 93.9%. The updated backend suite passed 95 tests with 4 skipped, and the frontend suite passed 100 tests.
 - [ ] Run the real non-quarter-turn bottle photos through local Hunyuan3D-2mv and compare before/after Unlit six-view sheets. Awaiting the four original photos.
 - [ ] Release after owner approval.
 

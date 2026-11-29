@@ -66,6 +66,7 @@ describe("four-photo input", () => {
     api.createViewsJob.mockResolvedValue({ job_id: "views1", status: "queued" });
     const onJob = vi.fn();
     render(<FourViewPanel onJob={onJob} />);
+    expect(screen.queryByText(/Add more angles/)).not.toBeInTheDocument();
     const back = new File(["jpeg"], "back.jpg", { type: "image/jpeg" });
     const front = new File(["jpeg"], "front.jpg", { type: "image/jpeg" });
     fireEvent.change(screen.getByLabelText("Back photo"), { target: { files: [back] } });
@@ -110,12 +111,15 @@ describe("four-photo input", () => {
     api.previewForeground
       .mockImplementationOnce(() => new Promise((resolve) => { completeFront = resolve; }))
       .mockRejectedValueOnce(new Error("preview failed"));
-    render(<FourViewPanel foregroundPreview onJob={vi.fn()} />);
+    render(<FourViewPanel foregroundPreview detailViews onJob={vi.fn()} />);
     const button = screen.getByRole("button", { name: "Preview cut-outs" });
     expect(button).toBeDisabled();
-    const [front, back] = [photo(1), photo(2)];
+    const [front, back, top] = [photo(1), photo(2), photo(3)];
     fireEvent.change(screen.getByLabelText("Back photo"), { target: { files: [back] } });
     fireEvent.change(screen.getByLabelText("Front photo (required)"), { target: { files: [front] } });
+    fireEvent.click(screen.getByText(/Add more angles/));
+    fireEvent.change(screen.getByLabelText("Top photo"), { target: { files: [top] } });
+    api.previewForeground.mockResolvedValueOnce({ cutout_png: "cG5n" });
     fireEvent.click(button);
     expect(screen.getByText(/final cut-out may differ slightly/)).toBeInTheDocument();
     await waitFor(() => expect(api.previewForeground).toHaveBeenCalledTimes(1));
@@ -123,6 +127,8 @@ describe("four-photo input", () => {
     completeFront({ cutout_png: "cG5n" });
     expect(await screen.findByRole("img", { name: "Front cut-out" })).toHaveAttribute("src", "data:image/png;base64,cG5n");
     expect(api.previewForeground).toHaveBeenNthCalledWith(2, back, expect.any(AbortSignal));
+    expect(await screen.findByRole("img", { name: "Top cut-out" })).toBeInTheDocument();
+    expect(api.previewForeground).toHaveBeenNthCalledWith(3, top, expect.any(AbortSignal));
     await waitFor(() => expect(screen.queryByText(/Preparing back cut-out/)).not.toBeInTheDocument());
     expect(screen.getByRole("status")).toHaveTextContent(/preview failed/i);
     expect(api.createViewsJob).not.toHaveBeenCalled();

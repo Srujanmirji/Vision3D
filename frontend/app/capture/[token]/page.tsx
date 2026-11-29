@@ -6,6 +6,7 @@ import {
   checkHealth,
   formatUserError,
   getCaptureInfo,
+  hasShapePhotos,
   sendCapture,
   sendViewsCapture,
   type FourViews,
@@ -43,10 +44,11 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
   // Four-photo links (?views=1) ask for front, left, back and right, when the server supports them.
   const [askedForViews, setAskedForViews] = useState(false);
   const [fourViewMode, setFourViewMode] = useState(false);
+  const [detailViews, setDetailViews] = useState(false);
   const [views, setViews] = useState<FourViews>({});
   const viewsMode = askedForViews && fourViewMode;
   const viewCount = Object.keys(views).length;
-  const viewsReady = Boolean(views.front) && viewCount >= 2;
+  const viewsReady = hasShapePhotos(views);
 
   useEffect(() => {
     setAskedForViews(new URLSearchParams(window.location.search).get("views") === "1");
@@ -83,6 +85,7 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
         setExternalProcessing(health.external_processing !== false);
         setModes(availableModes(health));
         setFourViewMode(Boolean(health.four_view_mode));
+        setDetailViews(Boolean(health.surface_detail_views));
       })
       .catch(() => {}); // keep asking for consent if the check fails
     return () => controller.abort();
@@ -177,17 +180,16 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
         {(stage === "ready" || stage === "sending") && viewsMode && (
           <>
             <div>
-              <h1 className="text-lg font-semibold">Take four photos of the object</h1>
+              <h1 className="text-lg font-semibold">Photograph the object from several sides</h1>
               <p className="mt-1 text-sm text-ink-secondary">
                 Same height and distance each time, a quarter turn apart, on a plain background. Front is required,
                 plus at least one more side.
               </p>
             </div>
-            <FourViewPicker value={views} onChange={setViews} disabled={stage === "sending"} />
+            <FourViewPicker value={views} onChange={setViews} disabled={stage === "sending"} detailViews={detailViews} />
             {error && <AlertBanner tone="error">{error}</AlertBanner>}
             <p className="text-xs text-ink-secondary">
-              Your photos are processed on the Vision3D server only (location data removed). The top and bottom are
-              inferred, not photographed.
+              Your photos are processed on the Vision3D server only (location data removed).
             </p>
             <Button
               variant="primary"

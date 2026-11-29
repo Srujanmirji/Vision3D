@@ -81,6 +81,7 @@ export interface HealthResponse {
   scan_photo_range?: [number, number];
   /** Four-photo mode (front, left, back, right) is installed on the server's Mac. */
   four_view_mode?: boolean;
+  surface_detail_views?: boolean;
   /** The slower hybrid shape step can be requested per photo. */
   better_shape?: boolean;
   /** Round-object mode is available (needs local processing on the server). */
@@ -142,7 +143,7 @@ export interface ModelAsset {
   /** Four-photo models: share of the surface the photos saw and each photo's outline match. */
   multiview?: {
     observed_fraction: number;
-    views: { view: ViewName; outline_iou: number; azimuth_offset_deg?: number | null }[];
+    views: { view: ViewName; outline_iou: number; azimuth_offset_deg?: number | null; used_for_texture?: boolean | null }[];
   } | null;
 }
 
@@ -498,10 +499,14 @@ export async function createScanJob(files: File[], signal?: AbortSignal): Promis
   return requestJson<JobCreatedResponse>("/v1/scans", { method: "POST", body: formData, signal }, SCAN_UPLOAD_TIMEOUT_MS);
 }
 
-export type ViewName = "front" | "left" | "back" | "right";
+export type ViewName = "front" | "left" | "back" | "right" | "top" | "bottom";
 export type FourViews = Partial<Record<ViewName, File>>;
 
-/** Four-photo mode: front plus at least one of left, back and right. */
+export function hasShapePhotos(views: FourViews): boolean {
+  return Boolean(views.front && (views.left || views.back || views.right));
+}
+
+/** Front plus at least one side for shape, with optional top and bottom texture photos. */
 export async function createViewsJob(views: FourViews, signal?: AbortSignal): Promise<JobCreatedResponse> {
   const formData = new FormData();
   for (const [view, file] of Object.entries(views)) {
