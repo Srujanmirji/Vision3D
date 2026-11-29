@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ScanImportPanel } from "@/components/upload/ScanImportPanel";
 import { FourViewPanel } from "@/components/upload/FourViewPanel";
 import { PhotoCountSwitch } from "@/components/upload/PhotoCountSwitch";
 
-const api = vi.hoisted(() => ({ createScanJob: vi.fn(), importModel: vi.fn(), createViewsJob: vi.fn() }));
+const api = vi.hoisted(() => ({
+  createScanJob: vi.fn(), importModel: vi.fn(), createViewsJob: vi.fn(), previewForeground: vi.fn(),
+}));
+const sharpness = vi.hoisted(() => vi.fn<(file: File) => Promise<number | null>>(async () => null));
+vi.mock("@/lib/sharpness", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/sharpness")>()),
+  photoSharpness: sharpness,
+}));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   ...api,
@@ -12,7 +19,10 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 
 const photo = (i: number) => new File(["jpeg"], `view-${i}.jpg`, { type: "image/jpeg" });
 
-afterEach(() => Object.values(api).forEach((fn) => fn.mockReset()));
+afterEach(() => {
+  Object.values(api).forEach((fn) => fn.mockReset());
+  sharpness.mockReset();
+});
 
 describe("scan and import", () => {
   it("requires enough overlapping photos, then starts a scan job", async () => {
@@ -74,6 +84,48 @@ describe("four-photo input", () => {
     fireEvent.change(screen.getByLabelText("Left photo"), { target: { files: [new File(["j"], "l.jpg", { type: "image/jpeg" })] } });
     fireEvent.click(screen.getByRole("button", { name: "Remove left photo" }));
     expect(screen.queryByRole("img", { name: "Left photo" })).not.toBeInTheDocument();
+  });
+
+  it("warns about blur on the affected tile without blocking generation", async () => {
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:view"), revokeObjectURL: vi.fn() });
+    sharpness.mockImplementation(async (file) => file.name === "view-1.jpg" ? 1.56 : 277.97);
+    render(<FourViewPanel onJob={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Preview cut-outs" })).not.toBeInTheDocument();
+    const front = screen.getByLabelText("Front photo (required)");
+    fireEvent.change(front, { target: { files: [photo(1)] } });
+    fireEvent.change(screen.getByLabelText("Left photo"), { target: { files: [photo(2)] } });
+    expect(await screen.findByText("Looks blurry - retake?")).toBeInTheDocument();
+    expect(front).toHaveAccessibleDescription(/Looks blurry/);
+    expect(screen.getByRole("button", { name: "Build from 2 photos" })).toBeEnabled();
+    await act(async () => fireEvent.change(front, { target: { files: [photo(3)] } }));
+    expect(screen.queryByText("Looks blurry - retake?")).not.toBeInTheDocument();
+  });
+
+  it("requests cut-outs in view order and displays each outcome", async () => {
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:view"), revokeObjectURL: vi.fn() });
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    };
+    let completeFront: (result: { cutout_png: string }) => void = () => {};
+    api.previewForeground
+      .mockImplementationOnce(() => new Promise((resolve) => { completeFront = resolve; }))
+      .mockRejectedValueOnce(new Error("preview failed"));
+    render(<FourViewPanel foregroundPreview onJob={vi.fn()} />);
+    const button = screen.getByRole("button", { name: "Preview cut-outs" });
+    expect(button).toBeDisabled();
+    const [front, back] = [photo(1), photo(2)];
+    fireEvent.change(screen.getByLabelText("Back photo"), { target: { files: [back] } });
+    fireEvent.change(screen.getByLabelText("Front photo (required)"), { target: { files: [front] } });
+    fireEvent.click(button);
+    expect(screen.getByText(/final cut-out may differ slightly/)).toBeInTheDocument();
+    await waitFor(() => expect(api.previewForeground).toHaveBeenCalledTimes(1));
+    expect(api.previewForeground).toHaveBeenNthCalledWith(1, front, expect.any(AbortSignal));
+    completeFront({ cutout_png: "cG5n" });
+    expect(await screen.findByRole("img", { name: "Front cut-out" })).toHaveAttribute("src", "data:image/png;base64,cG5n");
+    expect(api.previewForeground).toHaveBeenNthCalledWith(2, back, expect.any(AbortSignal));
+    await waitFor(() => expect(screen.queryByText(/Preparing back cut-out/)).not.toBeInTheDocument());
+    expect(screen.getByRole("status")).toHaveTextContent(/preview failed/i);
+    expect(api.createViewsJob).not.toHaveBeenCalled();
   });
 
   it("switches between one and four photos", () => {

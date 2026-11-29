@@ -1,22 +1,82 @@
 "use client";
 
-import { useState } from "react";
-import { Camera, Smartphone } from "lucide-react";
-import { AlertBanner, Button } from "@/components/ui";
-import { createViewsJob, formatUserError, type FourViews } from "@/lib/api";
+import { useEffect, useState } from "react";
+import { Camera, ScanLine, Smartphone } from "lucide-react";
+import { AlertBanner, Button, Dialog } from "@/components/ui";
+import { createViewsJob, formatUserError, previewForeground, type FourViews, type ViewName } from "@/lib/api";
 import { askToNotify } from "@/lib/notify";
-import { FourViewPicker } from "./FourViewPicker";
+import { FourViewPicker, VIEW_SLOTS } from "./FourViewPicker";
 import { PhoneCaptureDialog } from "./PhoneCaptureDialog";
 
 export interface FourViewPanelProps {
   disabled?: boolean;
+  foregroundPreview?: boolean;
   onJob: (jobId: string) => void;
 }
 
-export function FourViewPanel({ disabled = false, onJob }: FourViewPanelProps) {
+type PreviewResult = { png: string } | { error: string };
+
+function CutoutPreview({ views, onClose }: { views: FourViews; onClose: () => void }) {
+  const [results, setResults] = useState<Partial<Record<ViewName, PreviewResult>>>({});
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      // The endpoint processes one preview at a time.
+      for (const { view } of VIEW_SLOTS) {
+        if (controller.signal.aborted) return;
+        const photo = views[view];
+        if (!photo) continue;
+        let result: PreviewResult;
+        try {
+          result = { png: (await previewForeground(photo, controller.signal)).cutout_png };
+        } catch (failure) {
+          result = { error: formatUserError(failure).message };
+        }
+        if (!controller.signal.aborted) setResults((previous) => ({ ...previous, [view]: result }));
+      }
+    }
+    // Let any React development-mode effect cleanup run before starting a request.
+    void Promise.resolve().then(load);
+    return () => controller.abort();
+  }, [views]);
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Preview cut-outs"
+      description="Check for hands, background fragments or missing details. The final cut-out may differ slightly."
+    >
+      <ul className="grid grid-cols-2 gap-3" aria-label="Background removal previews">
+        {VIEW_SLOTS.filter(({ view }) => views[view]).map(({ view, label }) => {
+          const result = results[view];
+          return (
+            <li key={view} className="min-w-0">
+              <p className="mb-1.5 text-xs font-medium text-ink-primary">{label}</p>
+              <div className="flex aspect-square items-center justify-center rounded-xl border border-border-subtle bg-raised p-2 text-center">
+                {result && "png" in result ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={`data:image/png;base64,${result.png}`} alt={`${label} cut-out`} className="h-full w-full object-contain" />
+                ) : (
+                  <p role="status" className="text-xs leading-snug text-ink-secondary">
+                    {result && "error" in result ? result.error : `Preparing ${label.toLowerCase()} cut-out…`}
+                  </p>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Dialog>
+  );
+}
+
+export function FourViewPanel({ disabled = false, foregroundPreview = false, onJob }: FourViewPanelProps) {
   const [views, setViews] = useState<FourViews>({});
   const [busy, setBusy] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const count = Object.keys(views).length;
   const ready = Boolean(views.front) && count >= 2;
@@ -58,11 +118,18 @@ export function FourViewPanel({ disabled = false, onJob }: FourViewPanelProps) {
           <Camera aria-hidden="true" className="size-4" />
           {busy ? "Uploading photos…" : count ? `Build from ${count} photo${count === 1 ? "" : "s"}` : "Build from photos"}
         </Button>
+        {foregroundPreview ? (
+          <Button size="lg" variant="secondary" onClick={() => setPreviewOpen(true)} disabled={disabled || busy || !count}>
+            <ScanLine aria-hidden="true" className="size-4" />
+            Preview cut-outs
+          </Button>
+        ) : null}
         <Button size="lg" variant="secondary" onClick={() => setPhoneOpen(true)} disabled={disabled || busy}>
           <Smartphone aria-hidden="true" className="size-4" />
           Use phone
         </Button>
       </div>
+      {foregroundPreview && previewOpen ? <CutoutPreview views={views} onClose={() => setPreviewOpen(false)} /> : null}
       {error ? <AlertBanner tone="error">{error}</AlertBanner> : null}
       <PhoneCaptureDialog
         open={phoneOpen}

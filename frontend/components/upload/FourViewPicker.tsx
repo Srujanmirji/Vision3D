@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useState, type DragEvent } from "react";
 import { ImagePlus, X } from "lucide-react";
 import type { FourViews, ViewName } from "@/lib/api";
+import { BLUR_THRESHOLD, photoSharpness } from "@/lib/sharpness";
 
 export const VIEW_SLOTS: readonly { view: ViewName; label: string; hint: string }[] = [
   { view: "front", label: "Front", hint: "Straight on, at mid-height. Required." },
@@ -22,6 +23,7 @@ export interface FourViewPickerProps {
 export function FourViewPicker({ value, onChange, disabled = false }: FourViewPickerProps) {
   const baseId = useId();
   const [dragging, setDragging] = useState<ViewName | null>(null);
+  const [blurry, setBlurry] = useState<FourViews>({});
   const previews = useMemo(() => {
     const urls: Partial<Record<ViewName, string>> = {};
     for (const { view } of VIEW_SLOTS) {
@@ -31,6 +33,22 @@ export function FourViewPicker({ value, onChange, disabled = false }: FourViewPi
     return urls;
   }, [value]);
   useEffect(() => () => Object.values(previews).forEach((url) => url && URL.revokeObjectURL(url)), [previews]);
+  useEffect(() => {
+    let active = true;
+    async function checkPhotos() {
+      const warnings: FourViews = {};
+      for (const { view } of VIEW_SLOTS) {
+        if (!active) return;
+        const file = value[view];
+        if (!file) continue;
+        const score = await photoSharpness(file);
+        if (score !== null && score < BLUR_THRESHOLD) warnings[view] = file;
+      }
+      if (active) setBlurry(warnings);
+    }
+    void checkPhotos();
+    return () => { active = false; };
+  }, [value]);
 
   function set(view: ViewName, file: File | undefined) {
     const next = { ...value };
@@ -50,6 +68,7 @@ export function FourViewPicker({ value, onChange, disabled = false }: FourViewPi
       {VIEW_SLOTS.map(({ view, label, hint }) => {
         const id = `${baseId}-${view}`;
         const preview = previews[view];
+        const warn = Boolean(value[view]) && blurry[view] === value[view];
         const tile = preview
           ? "border-solid border-copper/50 bg-obsidian"
           : dragging === view
@@ -87,7 +106,7 @@ export function FourViewPicker({ value, onChange, disabled = false }: FourViewPi
                   accept={ACCEPTED}
                   className="sr-only"
                   aria-label={`${label} photo${view === "front" ? " (required)" : ""}`}
-                  aria-describedby={`${id}-hint`}
+                  aria-describedby={warn ? `${id}-hint ${id}-blur` : `${id}-hint`}
                   disabled={disabled}
                   onChange={(event) => {
                     set(view, event.target.files?.[0]);
@@ -112,6 +131,11 @@ export function FourViewPicker({ value, onChange, disabled = false }: FourViewPi
             <p id={`${id}-hint`} className="text-[11px] leading-snug text-ink-muted">
               {hint}
             </p>
+            {warn ? (
+              <p id={`${id}-blur`} role="status" className="text-xs leading-snug text-copper">
+                Looks blurry - retake?
+              </p>
+            ) : null}
           </li>
         );
       })}

@@ -423,7 +423,11 @@ export function CreateWorkspace() {
             >
               <h2 className="text-sm font-semibold text-ink-primary">Input Images</h2>
               {photoSwitch}
-              <FourViewPanel disabled={stage === "processing" || !backendOnline} onJob={handlePhoneJob} />
+              <FourViewPanel
+                disabled={stage === "processing" || !backendOnline}
+                foregroundPreview={health?.foreground_preview}
+                onJob={handlePhoneJob}
+              />
             </aside>
           ) : (
           <ImageInputPanel
