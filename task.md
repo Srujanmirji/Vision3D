@@ -1,6 +1,15 @@
 # Implementation checklist
 Mark tasks complete only after verification.
 
+## Guided Capture first slice — 29 November 2026
+
+- [x] Add a third capture option for bottles/cans and boxes/packages. Support a phone QR, the current device camera and the existing own-photos upload.
+- [x] Add rear-preferred camera capture, optional level, first-shot framing, previous-photo overlay, manual shutter, and motion/sharpness checks for the three-second auto-capture countdown.
+- [x] Review cut-outs after each shot, preserve accepted photos in the fallback, and route the captured slots through the established multiview job. Verify the turntable prints on one A4 or Letter page.
+- [x] Run the backend and frontend suites, production build and local Chromium checks. Chromium used a recorded camera source and received a real foreground preview.
+- [ ] Test camera and orientation on iPhone and Android and run the staff trial in [TESTING.md](TESTING.md).
+- [ ] Deploy the feature after approval.
+
 ## Four-photo fidelity — 29 November 2026
 
 - [x] Align adjacent views from shared surface colour. The synthetic cylinder test recovered 80°, 171° and 252° for turns of 80°, 170° and 250°, with lower Lab disagreement at all three overlaps. Expose per-view azimuth offsets.
