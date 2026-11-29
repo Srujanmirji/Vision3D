@@ -9,6 +9,7 @@ assert.ok(glb && output && candidates.length, "Usage: node viewer-lighting.mjs <
 const exposures = candidates.map(Number);
 assert.ok(exposures.every((exposure) => Number.isFinite(exposure) && exposure > 0));
 const dependencies = new URL("../../frontend/node_modules/", import.meta.url);
+const three = new URL("three/", dependencies);
 const page = `<!doctype html>
 <style>body{margin:0} model-viewer{width:600px;height:600px}</style>
 <script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
@@ -95,8 +96,9 @@ const routes = {
 const server = createServer(async (request, response) => {
   try {
     const url = request.url;
-    const [type, contents] = routes[url] ?? (url?.startsWith("/three/")
-      ? ["text/javascript", await readFile(new URL(url.slice(1), dependencies))] : []);
+    const module = url?.startsWith("/three/") ? new URL(url.slice(7), three) : null;
+    const [type, contents] = routes[url] ?? (module?.href.startsWith(three.href)
+      ? ["text/javascript", await readFile(module)] : []);
     if (!contents) return response.writeHead(404).end();
     response.writeHead(200, {"content-type":type}).end(contents);
   } catch { response.writeHead(404).end(); }
