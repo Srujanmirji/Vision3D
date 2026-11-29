@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { InteractiveModelCanvas, type InteractiveModelCanvasProps } from "@/components/viewer/InteractiveModelCanvas";
 import { ModelViewport } from "@/components/viewer/ModelViewport";
 import type { ModelAsset } from "@/lib/api";
 import type { ValidatedImageInfo } from "@/lib/validation";
@@ -71,6 +72,24 @@ describe("Production 3D ModelViewport", () => {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+  it("applies the calibrated Studio exposure to Textured with the viewer's exposure control", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(new Blob(["glTF"])));
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:render"), revokeObjectURL: vi.fn() });
+    const props: InteractiveModelCanvasProps = {
+      modelKey: "sneaker", src: "/sneaker.glb", alt: "Sneaker", renderMode: "textured",
+      interactionMode: "orbit", cameraPreset: "perspective", presetVersion: 0, fov: 34, autoRotate: true,
+    };
+    const { container, rerender } = render(<InteractiveModelCanvas {...props} />);
+    const viewer = () => container.querySelector("model-viewer");
+    await waitFor(() => expect(viewer()).toHaveAttribute("exposure", "0.95"));
+    expect(viewer()).toHaveAttribute("environment-image", "neutral");
+    expect(viewer()).toHaveAttribute("auto-rotate");
+    rerender(<InteractiveModelCanvas {...props} exposure={1.2} />);
+    expect(viewer()).toHaveProperty("exposure", "1.14");
+    rerender(<InteractiveModelCanvas {...props} exposure={1.2} renderMode="unlit" />);
+    expect(await screen.findByTestId("mock-wireframe")).toHaveAttribute("data-mode", "unlit");
+  });
 
   it("renders actual backend model metadata, all 6 camera presets, and Textured/Geometry/Wireframe toggles", async () => {
     render(

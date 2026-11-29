@@ -240,10 +240,17 @@ export function SourceFidelityPanel({
         ) : null}
         {model.multiview ? (
           <p className="text-xs text-ink-secondary">
-            Built from {model.multiview.views.length} photos. They show{" "}
-            {Math.round(model.multiview.observed_fraction * 100)}% of the surface; the rest (mostly top and bottom) is
-            filled from the nearest photographed colour. Outline match:{" "}
+            {model.multiview.views.every((fit) => fit.used_for_texture == null)
+              ? `${model.multiview.views.length} photos uploaded.`
+              : `${model.multiview.views.filter((fit) => fit.used_for_texture).length} photos contributed colours.`}
+            {" "}Photo coverage was {Math.round(model.multiview.observed_fraction * 100)}%. The rest uses estimated colours.
+            {" "}Outline match:{" "}
             {model.multiview.views.map((fit) => `${fit.view} ${fit.outline_iou.toFixed(2)}`).join(", ")}.
+            {model.multiview.views.some((fit) => fit.azimuth_offset_deg != null) ? (
+              <> Estimated angle offsets: {model.multiview.views
+                .filter((fit) => fit.azimuth_offset_deg != null)
+                .map((fit) => `${fit.view} ${(fit.azimuth_offset_deg ?? 0).toFixed(1)}°`).join(", ")}.</>
+            ) : null}
           </p>
         ) : null}
         {model.hybrid ? (

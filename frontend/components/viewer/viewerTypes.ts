@@ -25,7 +25,7 @@ export interface LightingPresetConfig {
   id: LightingPreset;
   label: string;
   description: string;
-  /** Multiplier applied to <model-viewer> exposure and Three.js studio lights */
+  /** Base exposure for the Textured renderer, multiplied by the user's exposure slider. */
   mvExposureBase: number;
   mvShadowIntensity: number;
   mvShadowSoftness: number;
@@ -57,7 +57,7 @@ export const LIGHTING_PRESETS: readonly LightingPresetConfig[] = [
     id: "studio",
     label: "Studio",
     description: "Balanced neutral fill with warm key light",
-    mvExposureBase: 1.06,
+    mvExposureBase: 0.95,
     mvShadowIntensity: 1.15,
     mvShadowSoftness: 0.82,
     threeKeyIntensity: 1.35,

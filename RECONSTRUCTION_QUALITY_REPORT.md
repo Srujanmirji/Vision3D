@@ -1,5 +1,57 @@
 # Reconstruction quality report
 
+## Four-photo alignment, fill and viewer lighting (29 November 2026)
+
+### Alignment and unseen surfaces
+
+An analytic striped cylinder held the geometry and image poses fixed. Each accepted azimuth was fitted using mutually visible points whose surfaces faced both cameras, after a per-pair luminance adjustment. Mean overlap error is CIE76 in Lab. The front was the anchor.
+
+| Slot | True turn | Recovered turn | Stored offset from slot | Mean overlap error before → after |
+|---|---:|---:|---:|---:|
+| Left | 80° | 80° | −10° | 36.53 → 2.97 |
+| Back | 170° | 171° | −9° | 24.10 → 1.01 |
+| Right | 250° | 252° | −18° | 40.30 → 2.02 |
+
+Another analytic cylinder used tan sides and a dark band near the base as a shadow. Of 256 UV samples across bottom triangles, all 256 were at least 12 L* units below the dominant tan in baseline commit `5755432`. The maximum lightness loss was 54.19 L*. With the 3D median fill, none crossed 12 L* and the measured maximum loss was 0.00 L*. Observed atlas coverage was 55.2% in both runs. The fill estimates colour from well-facing samples and excludes unusually dark samples from its source pool. It leaves photographed pixels as weighted projections.
+
+The colour search is bounded to ±35° around each slot's nominal angle. It retains the outline fit if overlap or colour detail is insufficient, the optimum is ambiguous, or improvement fails the colour and outline checks. Alignment estimates camera orientation for texturing on an existing mesh. Shape quality still depends on Hunyuan and the inputs. Gloss, repeating labels, hands, large perspective changes, and incomplete coverage can still cause errors.
+
+### Photo checks
+
+Chrome 158 measured Laplacian variance of **277.97** for `verification/reconstruction/inputs/shoes.jpg` and **3.09** for its deliberately blurred copy (2.6 px Canvas blur). Both were sampled at 512 × 341. The warning threshold is 20. This is a one-photo calibration and can miss motion blur when another part of the frame is sharp.
+
+In local Chrome at 375 px and 1280 px, the preview dialog submitted four repository photos each time to the real local SF3D foreground endpoint. All eight requests returned HTTP 200 and their transparent PNGs decoded. The preview button had visible keyboard focus, opened with Enter and recovered focus after Escape. Those were separate photo-processing checks.
+
+### Viewer lighting
+
+One archived generated sneaker GLB was rendered at the same camera pose in both modes. The neutral Model Viewer environment and Commerce tone mapping were used for Textured. The Unlit render used Three.js base colours without lighting or tone mapping. Ground shadows were disabled for measurement. The metrics average sRGB Rec. 709 brightness and HSV saturation across the 96,976 common opaque model pixels, on a 600 × 600 canvas.
+
+| Mode | Brightness | Saturation | Brightness vs Unlit | Saturation vs Unlit |
+|---|---:|---:|---:|---:|
+| Unlit | 0.2970 | 0.7335 | — | — |
+| Textured at 1.06 | 0.3327 | 0.7442 | +12.0% | +1.5% |
+| Textured at 0.95 | 0.3078 | 0.7635 | +3.6% | +4.1% |
+
+Studio now uses 0.95 as the Textured exposure base. The exposure slider still multiplies the preset and saved auto-rotate still applies. The measurement covers one asset and pose. [Measurement JSON](verification/quality/viewer-lighting.json)
+
+```sh
+node verification/quality/viewer-lighting.mjs verification/release-demo/sneaker.glb /tmp/vision3d-lighting 1.06 0.95
+cd backend
+../.venv/bin/python -m pytest -q tests/test_multiview.py
+```
+
+### Pending physical bottle comparison
+
+The owner was asked for original front, left, back and right photos of the same round bottle at approximate turns of 0°, 80°, 170° and 250°. The live Hunyuan3D-2mv comparison is pending receipt of the photos. The two texture passes should use the same generated shape and prepared cut-outs, then render both GLBs with `node verification/quality/views.mjs <model.glb> <contact-sheet.jpg>` in default Unlit mode. The synthetic cylinder measurements above cover texture alignment and fill under controlled conditions.
+
+### Optional top and bottom angles
+
+Desktop and phone capture offer optional top and bottom photos under **Add more angles**, with the same front-plus-one-side requirement. The extra images are segmented and used for texture projection onto the existing Hunyuan mesh. The health response advertises support and model metadata records which photos supplied visible texels.
+
+On a synthetic rectangular mesh with known side and end colours, coverage increased from **62.0% to 93.9%** of the UV atlas texels lying on the mesh. The mean CIE76 difference at sampled top triangle centres fell from **95.39 to 0.00**. At the bottom it fell from **81.39 to 0.00**. Vertices and triangles matched exactly. Both GLBs were also rendered with the six-view Unlit helper. The remaining uncovered texels include projection margins at the silhouette. This test measures simple surface-colour recovery under controlled conditions.
+
+The local production browser check covered the keyboard disclosure, visible focus and photo selection at 375 px and 1280 px. API tests covered six-file requests on both routes and an invalid front-plus-top combination. Real-photo acceptance still needs the four side photos and, if available, straight-on top and bottom shots of the same bottle.
+
 ## Root-cause investigation: green armchair (28 November 2026)
 
 Primary regression case: `verification/source-fidelity/inputs/generated/03-green-armchair.png`. This is an AI-generated product image supplied by the owner, not a photograph. No physical chair exists to measure. Evidence is in `verification/quality/armchair/`. The renders come from `verification/quality/views.mjs`, which shows six views with lighting and tone mapping off, so texture defects are separated from lighting defects.

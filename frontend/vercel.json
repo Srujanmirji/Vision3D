@@ -2,5 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "installCommand": "corepack pnpm install --frozen-lockfile",
-  "buildCommand": "corepack pnpm build"
+  "buildCommand": "corepack pnpm build",
+  "git": {
+    "deploymentEnabled": {
+      "feat/four-photo-fidelity": false
+    }
+  }
 }

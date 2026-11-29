@@ -2,6 +2,7 @@
 | Method | Path | Result |
 |---|---|---|
 | POST | /v1/jobs | multipart image, optional supported options; 202 job_id/status |
+| POST | /v1/views | side photos for shape, optional top and bottom photos for surface colour; 202 job_id/status |
 | POST | /v1/preprocessing/foreground | local SF3D foreground preview; transparent PNG, grayscale PNG and crop bounds |
 | GET | /v1/jobs | session-scoped job history with limit and offset |
 | GET | /v1/jobs/{id} | status, stage, progress, error, model_id and provider |
@@ -17,6 +18,7 @@
 | POST | /v1/captures | desktop session: start a single-use, 10-minute phone-capture link (`token`, `capture_url`, `expires_at`) |
 | GET | /v1/captures/{token} | public: link status (`expires_at`, `received`); 404 unknown, 410 expired |
 | POST | /v1/captures/{token} | public: the phone's one photo (multipart, consent required); 202, then 409 `CAPTURE_USED` |
+| POST | /v1/captures/{token}/views | public: same photo fields as /v1/views; 202 link status, with the job owned by the desktop session |
 | GET | /v1/captures/{token}/job | desktop owner only: `job_id` once the phone has sent, else `null` |
 | GET | /health | provider configuration and upload limits |
 | GET | /health/live | process liveness |
@@ -45,10 +47,11 @@ The server retries transient transport failures once within the same deadline an
 - `PUT /v1/models/{id}/placement` accepts `{rotation: [x,y,z,w], on_floor, measurement: {axis: width|height|depth, meters} | null}`. Rotation must be a unit quaternion and `meters` must be in (0.001, 50]. An empty body resets. Every GLB route then serves the placed file.
 - `POST /v1/scans` takes 20–120 `images` (each within the photo limit, 200 MB in total) and returns `202 {job_id}`. Without Object Capture installed it returns `SCAN_MODE_UNAVAILABLE` (422). `/health` reports `scan_mode` and `scan_photo_range`.
 - `POST /v1/models/import` takes one `model` binary glTF. It is validated like generated output, with at most 100,000 triangles and the model byte limit, and returns `202 {job_id}`.
+- `POST /v1/views` and the phone capture `/views` endpoint require `front` and at least one of `left`, `back` and `right`. With `surface_detail_views: true` in `/health`, they also accept optional `top` and `bottom` multipart images. The request limit is six times the per-photo limit plus 64 KiB of multipart overhead. Top and bottom contribute to the texture on the existing geometry. Multiview model metadata includes `used_for_texture` for each supplied view.
 
 ## Phone capture
 
-A desktop session can start a phone-capture link and show it as a QR code. The phone opens `/capture/{token}` and sends one photo without any session cookie.
+A desktop session can start a phone-capture link and show it as a QR code. The phone opens `/capture/{token}` and sends a photo, or a set of photos in multiview mode, without any session cookie.
 - **Validation:** the photo goes through the same checks as `POST /v1/jobs`: consent, rate limit, size and decode limits, metadata stripping and the queue checks.
 - **Ownership:** the resulting job belongs to the desktop session that created the link. The phone never receives the job ID.
 - **Lifetime:** links last 10 minutes and are stored as hashes. They are claimed atomically, so only one upload succeeds. A rejected attempt, such as one without consent, does not use the link up.

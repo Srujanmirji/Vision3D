@@ -2,7 +2,8 @@
 
 Usage: python multiview.py <views dir> <output.glb>
 The views dir holds front.png and any of left.png, back.png, right.png ("left" is a quarter turn to the
-photographer's left, showing the object's right side). Each view's background is removed unless the photo
+photographer's left, showing the object's right side). Optional top.png and bottom.png are texture references.
+Each view's background is removed unless the photo
 already has transparency, and the cutout is saved as <view>-cutout.png for texturing. Prints one JSON line.
 Tencent Hunyuan Community License: not licensed for use in the EU, UK or South Korea."""
 
@@ -25,6 +26,7 @@ from hy3dgen.shapegen import (  # noqa: E402
 from PIL import Image  # noqa: E402
 
 VIEWS = ("front", "left", "back", "right")
+DETAIL_VIEWS = ("top", "bottom")
 STEPS = 30
 OCTREE_RESOLUTION = 256
 MAX_FACES = 40_000
@@ -45,10 +47,12 @@ def main() -> None:
     start = time.perf_counter()
     images: dict[str, Image.Image] = {}
     remover = None
-    for view in VIEWS:
+    for view in (*VIEWS, *DETAIL_VIEWS):
         if (folder / f"{view}.png").is_file():
-            images[view], remover = cutout(folder / f"{view}.png", remover)
-            images[view].save(folder / f"{view}-cutout.png")
+            framed, remover = cutout(folder / f"{view}.png", remover)
+            framed.save(folder / f"{view}-cutout.png")
+            if view in VIEWS:
+                images[view] = framed
     if "front" not in images:
         raise SystemExit("front.png is required")
     device = "mps" if torch.backends.mps.is_available() else "cpu"

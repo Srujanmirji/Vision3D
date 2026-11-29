@@ -1,6 +1,19 @@
 # Implementation checklist
 Mark tasks complete only after verification.
 
+## Four-photo fidelity — 29 November 2026
+
+- [x] Align adjacent views from shared surface colour. The synthetic cylinder test recovered 80°, 171° and 252° for turns of 80°, 170° and 250°, with lower Lab disagreement at all three overlaps. Expose per-view azimuth offsets.
+- [x] Fill unseen surfaces using well-facing, unshadowed colours. Changed the number of dark samples on the synthetic bottom from 256/256 to 0/256 at the 12 L* threshold.
+- [x] Add a nonblocking blur warning and preview selected cut-outs when the backend supports it. Eight real foreground requests returned 200 across 375 px and 1280 px Chromium checks.
+- [x] Calibrate Studio Textured exposure at 0.95. On the measured sneaker, Textured averaged +3.6% brightness and +4.1% saturation relative to Unlit.
+- [x] Run Ruff, strict mypy and pytest (94 passed, 4 skipped), TypeScript, ESLint, Vitest (100 passed), and an isolated Next.js production build.
+- [x] Add optional Top and Bottom texture photos on desktop and phone. The fixed synthetic mesh increased observed texture coverage from 62.0% to 93.9%. The updated backend suite passed 95 tests with 4 skipped, and the frontend suite passed 100 tests.
+- [ ] Run the real non-quarter-turn bottle photos through local Hunyuan3D-2mv and compare before/after Unlit six-view sheets. Awaiting the four original photos.
+- [ ] Release after owner approval.
+
+See [RECONSTRUCTION_QUALITY_REPORT.md](RECONSTRUCTION_QUALITY_REPORT.md) for the measurements and reproduction commands.
+
 ## Reconstruction quality overhaul — 28 November 2026
 
 - [x] Root-cause the armchair: input colour matches the source, SF3D's albedo head makes it 2.3× brighter; viewer lighting is not the cause. SF3D returns the object in the photo camera's tilted frame with its back facing front.

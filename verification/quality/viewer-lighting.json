@@ -1,0 +1,26 @@
+{
+  "chrome": "158.0.8127.88",
+  "glb": "verification/release-demo/sneaker.glb",
+  "common": 96976,
+  "union": 96976,
+  "modes": {
+    "unlit": {
+      "brightness": 0.2969994988774294,
+      "saturation": 0.7334540926596023,
+      "relativeBrightness": 0,
+      "relativeSaturation": 0
+    },
+    "textured-1.06": {
+      "brightness": 0.3326554399794936,
+      "saturation": 0.7442365448326516,
+      "relativeBrightness": 0.12005387630899444,
+      "relativeSaturation": 0.014700923044754788
+    },
+    "textured-0.95": {
+      "brightness": 0.30778322780489825,
+      "saturation": 0.763532708267587,
+      "relativeBrightness": 0.036308912870991916,
+      "relativeSaturation": 0.041009540895621255
+    }
+  }
+}
