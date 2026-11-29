@@ -140,7 +140,10 @@ export interface ModelAsset {
   /** Set when the optional hybrid step replaced SF3D's shape with Hunyuan3D-2mini's. */
   hybrid?: { registration_error: number; texture: TextureMatch } | null;
   /** Four-photo models: share of the surface the photos saw and each photo's outline match. */
-  multiview?: { observed_fraction: number; views: { view: ViewName; outline_iou: number }[] } | null;
+  multiview?: {
+    observed_fraction: number;
+    views: { view: ViewName; outline_iou: number; azimuth_offset_deg?: number | null }[];
+  } | null;
 }
 
 export interface TextureMatch {
