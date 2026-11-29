@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vision3D quarter-turn sheet</title>
+  <style>
+    @page { margin: 12mm; }
+    * { box-sizing: border-box; }
+    body { max-width: 178mm; margin: 20px auto; padding: 0 12px; color: #151515; background: #fff; font: 15px/1.45 system-ui, sans-serif; }
+    h1 { margin: 0 0 4px; font-size: 24px; line-height: 1.15; }
+    p, ol { margin: 0 0 12px; }
+    ol { padding-left: 24px; }
+    svg { display: block; width: 100%; max-width: 160mm; margin: 0 auto; height: auto; }
+    @media print { body { margin: 0 auto; padding: 0; font-size: 11pt; } svg { break-inside: avoid; } .screen { display: none; } }
+  </style>
+</head>
+<body>
+  <h1>Vision3D quarter-turn sheet</h1>
+  <p class="screen">Print this page using your browser’s Print command.</p>
+  <ol>
+    <li>Centre the object on the cross and secure it lightly with removable putty.</li>
+    <li>Face its front toward the camera. Put a tape pointer on the table next to the Front mark. Keep the pointer and camera fixed.</li>
+    <li><strong>Turn the sheet counter-clockwise a quarter turn at a time.</strong> Stop when each mark reaches the pointer and take the next photo.</li>
+  </ol>
+  <svg viewBox="0 0 460 460" role="img" aria-labelledby="sheet-title">
+    <title id="sheet-title">Turntable circle. Front at the bottom, Right at the left, Back at the top, and Left at the right. Turn counter-clockwise.</title>
+    <defs>
+      <marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M0 0 L10 5 L0 10 Z" fill="#151515"/>
+      </marker>
+    </defs>
+    <circle cx="230" cy="230" r="193" fill="none" stroke="#151515" stroke-width="2"/>
+    <path d="M230 37v19 M423 230h-19 M230 423v-19 M37 230h19 M214 230h32 M230 214v32" fill="none" stroke="#151515" stroke-width="3"/>
+    <path d="M375 337 A181 181 0 0 0 402 286" fill="none" stroke="#151515" stroke-width="3" marker-end="url(#arrowhead)"/>
+    <g fill="#151515" text-anchor="middle" font-size="19" font-weight="650">
+      <text x="230" y="79">Back</text>
+      <text x="85" y="237">Right</text>
+      <text x="378" y="237">Left</text>
+      <text x="230" y="390">Front</text>
+    </g>
+    <text x="230" y="449" fill="#151515" text-anchor="middle" font-size="16">Fixed tape pointer starts here</text>
+  </svg>
+</body>
+</html>

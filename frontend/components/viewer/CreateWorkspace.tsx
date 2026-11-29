@@ -10,6 +10,7 @@ import {
 import { ScanImportPanel } from "@/components/upload/ScanImportPanel";
 import { ImageInputPanel } from "@/components/upload/ImageInputPanel";
 import { FourViewPanel } from "@/components/upload/FourViewPanel";
+import { GuidedCapturePanel } from "@/components/upload/guided/GuidedCapturePanel";
 import { PhotoCountSwitch, type PhotoCount } from "@/components/upload/PhotoCountSwitch";
 import { ForegroundDialog } from "@/components/upload/ForegroundDialog";
 import {
@@ -416,19 +417,24 @@ export function CreateWorkspace() {
           />
 
           <div className="flex flex-col gap-4">
-          {fourViewAvailable && photoCount === "four" ? (
+          {fourViewAvailable && photoCount !== "one" ? (
             <aside
-              aria-label="Four photos and generation"
+              aria-label={photoCount === "guided" ? "Guided Capture" : "Four photos and generation"}
               className="flex flex-col rounded-[16px] border border-border-subtle bg-panel p-5"
             >
               <h2 className="text-sm font-semibold text-ink-primary">Input Images</h2>
               {photoSwitch}
-              <FourViewPanel
+              {photoCount === "guided" ? <GuidedCapturePanel
                 disabled={stage === "processing" || !backendOnline}
                 foregroundPreview={health?.foreground_preview}
                 detailViews={health?.surface_detail_views}
                 onJob={handlePhoneJob}
-              />
+              /> : <FourViewPanel
+                disabled={stage === "processing" || !backendOnline}
+                foregroundPreview={health?.foreground_preview}
+                detailViews={health?.surface_detail_views}
+                onJob={handlePhoneJob}
+              />}
             </aside>
           ) : (
           <ImageInputPanel

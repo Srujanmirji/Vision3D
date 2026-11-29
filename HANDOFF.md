@@ -1,5 +1,13 @@
 # Vision3D engineering handoff
 
+## Guided Capture first slice — 29 November 2026
+
+**Guided Capture** is the third Input Images option when the backend advertises four-photo mode. It can start on the current device or add `views=1&guided=1` to the existing expiring phone capture link. It uses the existing foreground preview and multiview generation endpoints. The printable sheet is at `/guided-capture-turntable.html`.
+
+Bottle/can and box/package share the counter-clockwise slot sequence Front, Right, Back, Left. Auto-capture needs a sharp, settled scene for one second and restarts its countdown after movement, blur or a sampling gap. The front cut-out supplies the framing dimensions, and the previous shot is overlaid for the level side photos. The manual shutter and own-photos path remain available.
+
+Local validation passed Ruff, strict mypy, 95 backend tests (4 skipped), TypeScript, ESLint, 107 frontend tests, and the production build. Chromium checked four viewport widths, a fixture-fed camera countdown, a real local cut-out response, permission denial, and camera shutdown when switching to file upload. The sheet printed to one A4 page and one Letter page. Physical phone testing and the staff trial are pending. See [TESTING.md](TESTING.md) for the checklist.
+
 ## Source fidelity — 28 November 2026
 
 - **Photo comparison:** SF3D models keep their framed cutout (`GET /v1/models/{id}/photo`), the photo camera, and a comparison with advice (`fidelity`). Match Photo View shows the model from the photo's camera with the photo overlaid.
