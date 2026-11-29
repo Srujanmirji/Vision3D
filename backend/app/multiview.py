@@ -2,9 +2,9 @@
 
 Each photo's camera is fitted to its outline (orthographic: Hunyuan3D-2mv is trained on level orthographic views;
 real photos at a few metres are close to that). The fit starts from the view's nominal direction and refines
-azimuth, elevation, roll, scale and offset by maximising outline overlap. Every texel is then coloured from the
-photos that see it (z-buffer occlusion, facing weight); texels no photo sees (mostly top and bottom) take the
-colour of the nearest observed surface and are reported as unobserved.
+azimuth, elevation, roll, scale and offset by maximising outline overlap. Strong colour agreement between
+neighbours can further refine azimuth. Every texel is then coloured from the photos that see it (z-buffer
+occlusion, facing weight). Unseen texels use smooth local medians from reliable visible surfaces.
 """
 
 from dataclasses import dataclass
@@ -15,6 +15,7 @@ import trimesh
 import xatlas  # type: ignore[import-not-found]
 from PIL import Image, ImageDraw, ImageFilter
 from pydantic import BaseModel
+from scipy.ndimage import map_coordinates  # type: ignore[import-untyped]
 from scipy.optimize import minimize  # type: ignore[import-untyped]
 from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
@@ -35,8 +36,9 @@ ALIGN_LIMIT = 35
 ALIGN_FACING = 0.3
 MIN_ALIGN_OVERLAP = 160
 FILL_SAMPLES = 30_000
-# Enough neighbours that unseen areas blend smoothly instead of streaking towards single observed texels.
-FILL_NEIGHBOURS = 24
+FILL_CELL_FRACTION = 0.07
+FILL_RADIUS_CELLS = 2.5
+FILL_SHADOW_LIGHTNESS = 20
 
 
 class ViewFit(BaseModel):
@@ -240,6 +242,33 @@ def refine_azimuths(mesh: trimesh.Trimesh, photos: list[FittedPhoto]) -> dict[st
     return scores
 
 
+def _fill_unseen(points: np.ndarray, observed_points: np.ndarray, observed_rgb: np.ndarray) -> np.ndarray:
+    """Interpolate a 3D grid of robust local colours. Empty neighbourhoods use the global median."""
+    sample = np.random.default_rng(0).choice(
+        len(observed_points), size=min(FILL_SAMPLES, len(observed_points)), replace=False,
+    )
+    sample_points, sample_rgb = observed_points[sample], observed_rgb[sample]
+    lightness = to_lab(sample_rgb)[:, 0]
+    clean = lightness >= np.median(lightness) - FILL_SHADOW_LIGHTNESS
+    sample_points, sample_rgb = sample_points[clean], sample_rgb[clean]
+    global_colour = np.median(sample_rgb, axis=0)
+    origin = points.min(axis=0)
+    cell = max(float(np.linalg.norm(np.ptp(points, axis=0))) * FILL_CELL_FRACTION, 1e-6)
+    coordinates = (points - origin) / cell
+    grid_shape = tuple(int(n) for n in np.ceil(coordinates.max(axis=0)).astype(int) + 1)
+    nodes = np.indices(grid_shape).reshape(3, -1).T
+    tree = cKDTree(sample_points)
+    neighbours = tree.query_ball_point(origin + nodes * cell, r=FILL_RADIUS_CELLS * cell)
+    grid = np.stack([
+        np.median(sample_rgb[indices], axis=0) if len(indices) >= 12 else global_colour
+        for indices in neighbours
+    ]).reshape((*grid_shape, 3))
+    return np.stack([
+        map_coordinates(grid[..., channel], coordinates.T, order=1, mode="nearest")
+        for channel in range(3)
+    ], axis=-1)
+
+
 def texture_from_views(
     shape: trimesh.Trimesh, photos: dict[str, Image.Image]
 ) -> tuple[trimesh.Trimesh, MultiviewReport] | None:
@@ -271,32 +300,31 @@ def texture_from_views(
     rows, cols, points, normals = _surface_atlas(mesh, ATLAS)
     total = np.zeros((len(rows), 3))
     weight_sum = np.zeros(len(rows))
+    best_facing = np.full(len(rows), FACING, dtype=np.float32)
+    fill_colours = np.zeros((len(rows), 3), dtype=np.float32)
     for fitted_photo in fitted:
         params, framed = fitted_photo.params, fitted_photo.framed
         view = OrthoView(params.copy(), framed.width)
         view.scale *= framed.width / FIT_SIZE
         view.offset = params[4:6] * framed.width / FIT_SIZE
-        depth = _depth_buffer(view, mesh)
         alpha = np.asarray(framed.getchannel("A").filter(ImageFilter.MinFilter(5))) > 230
         colour = np.asarray(framed.convert("RGB"), np.float32) / 255
-        seen = view.project(points)
-        px = np.clip(seen[:, 0].astype(int), 0, view.size - 1)
-        py = np.clip(seen[:, 1].astype(int), 0, view.size - 1)
-        facing = normals @ view.toward
-        visible = (seen[:, 2] <= depth[py, px] + DEPTH_TOLERANCE) & alpha[py, px] & (facing > GRAZING)
-        weight = np.clip((facing - GRAZING) / (FACING - GRAZING), 0, 1) ** 2 * visible
-        total += weight[:, None] * colour[py, px]
+        projection = _project_surface(view, mesh, points, normals, alpha, colour, GRAZING)
+        facing = projection.facing
+        weight = np.clip((facing - GRAZING) / (FACING - GRAZING), 0, 1) ** 2 * projection.visible
+        total += weight[:, None] * projection.pixels
         weight_sum += weight
+        stronger = projection.visible & (facing > best_facing)
+        best_facing[stronger] = facing[stronger]
+        fill_colours[stronger] = projection.pixels[stronger]
     observed = weight_sum > 0
     colours = np.zeros_like(total)
     colours[observed] = total[observed] / weight_sum[observed, None]
-    if (~observed).any() and observed.any():
-        # Unseen texels sit far from the observed ones, which makes k-d queries slow; a sample keeps it fast.
-        seen = np.flatnonzero(observed)
-        sample = np.random.default_rng(0).choice(seen, size=min(FILL_SAMPLES, len(seen)), replace=False)
-        distance, nearest = cKDTree(points[sample]).query(points[~observed], k=FILL_NEIGHBOURS)
-        inverse = 1 / np.maximum(distance, 1e-6)
-        colours[~observed] = (colours[sample][nearest] * inverse[..., None]).sum(1) / inverse.sum(1, keepdims=True)
+    if (~observed).any():
+        reliable = best_facing > FACING
+        if not reliable.any():
+            return None
+        colours[~observed] = _fill_unseen(points[~observed], points[reliable], fill_colours[reliable])
     atlas = np.zeros((ATLAS, ATLAS, 3), np.float32)
     atlas[rows, cols] = colours
     covered = np.zeros((ATLAS, ATLAS), bool)

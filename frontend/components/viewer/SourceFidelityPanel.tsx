@@ -242,7 +242,7 @@ export function SourceFidelityPanel({
           <p className="text-xs text-ink-secondary">
             Built from {model.multiview.views.length} photos. They show{" "}
             {Math.round(model.multiview.observed_fraction * 100)}% of the surface; the rest (mostly top and bottom) is
-            filled from the nearest photographed colour. Outline match:{" "}
+            filled using nearby photographed colours. Outline match:{" "}
             {model.multiview.views.map((fit) => `${fit.view} ${fit.outline_iou.toFixed(2)}`).join(", ")}.
             {model.multiview.views.some((fit) => fit.azimuth_offset_deg != null) ? (
               <> Estimated angle offsets: {model.multiview.views

@@ -21,6 +21,7 @@ from app.multiview import (
 )
 from app.providers import Provider
 from app.schemas import MeshInfo
+from app.texture import to_lab
 
 COLOURS = {"front": (200, 40, 40), "left": (40, 160, 40), "back": (40, 40, 200), "right": (220, 200, 40)}
 
@@ -109,6 +110,32 @@ def test_refuses_a_shape_that_does_not_match_the_front_photo() -> None:
     wrong = trimesh.creation.icosphere(subdivisions=2)
     assert texture_from_views(wrong, {"front": photos["front"], "back": photos["back"]}) is None
     assert FIT_SIZE > 0
+
+
+def test_unseen_bottom_uses_unshadowed_bottle_colour() -> None:
+    bottle = trimesh.creation.cylinder(radius=0.42, height=1.0, sections=64)
+    bottle.apply_transform(np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]]))
+    dominant = (180, 125, 70)
+    pixels = np.empty((FIT_SIZE, FIT_SIZE, 4), dtype=np.uint8)
+    pixels[..., :3] = dominant
+    pixels[139:, :, :3] = (14, 9, 5)
+    pixels[..., 3] = np.asarray(labelled_cylinder_photo(0).getchannel("A"))
+    photo = Image.fromarray(pixels)
+    built = texture_from_views(bottle, {"front": photo, "back": photo})
+    assert built is not None
+    mesh, report = built
+    assert 0.5 < report.observed_fraction < 1
+    texture = np.asarray(mesh.visual.material.baseColorTexture.convert("RGB"))  # type: ignore[union-attr]
+    uv = np.asarray(mesh.visual.uv)  # type: ignore[union-attr]
+    bottom = uv[mesh.faces[mesh.face_normals[:, 1] < -0.99]]
+    samples = np.array([[1/3, 1/3, 1/3], [0.7, 0.15, 0.15], [0.15, 0.7, 0.15], [0.15, 0.15, 0.7]])
+    coordinates = (samples @ bottom).reshape(-1, 2)
+    x = (coordinates[:, 0] * texture.shape[1]).astype(int)
+    y = ((1 - coordinates[:, 1]) * texture.shape[0]).astype(int)
+    bottom_lightness = to_lab(texture[y, x] / 255)[:, 0]
+    dominant_lightness = to_lab(np.array([dominant]) / 255)[0, 0]
+    assert bottom_lightness.size == 256
+    assert (dominant_lightness - bottom_lightness).max() < 12
 
 
 def test_views_endpoint_needs_the_install_front_and_one_more_side(tmp_path: Path) -> None:
