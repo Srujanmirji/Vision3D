@@ -33,6 +33,7 @@ from .images import (
 from .jobs import BETTER_SHAPE_MARKER, Jobs, Runner, event, run_step, subprocess_runner
 from .mesh import document, load_mesh
 from .middleware import UploadBodyLimit
+from .multiview import DETAIL_VIEWS, VIEWS
 from .placement import Placement, dimensions, matrix, move_camera, write_placed
 from .providers import COMMUNITY, HUNYUAN, SF3D_SCRIPT, Provider, sf3d_env
 from .scan import MAX_PHOTOS, MIN_PHOTOS, SCAN_EDGE
@@ -63,7 +64,7 @@ Mode = Literal["auto", "round", "box"]
 LOCAL_KINDS = ("sf3d", "local", "round", "box", "scan", "import", "views", "improve")  # providers that keep photos on this machine
 GLB = "model/gltf-binary"
 SCAN_BODY_LIMIT = 200_000_000  # a full photo set; the browser shrinks each photo before upload
-VIEWS_PHOTOS = 4  # four-photo uploads (desktop and phone) carry up to four photos in one request
+VIEWS_PHOTOS = len(VIEWS) + len(DETAIL_VIEWS)
 DOWNLOAD: dict[int | str, dict[str, Any]] = {
     200: {"content": {GLB: {"schema": {"type": "string", "format": "binary"}}}},
     206: {
@@ -317,6 +318,7 @@ def create_app(
             scan_mode=scanner is not None,
             scan_photo_range=(MIN_PHOTOS, MAX_PHOTOS),
             four_view_mode=viewer is not None,
+            surface_detail_views=viewer is not None,
             better_shape=settings.hunyuan_home is not None,
             provider_chain=capabilities,
             inference=jobs(request).inference_health(bool(providers)),
@@ -529,7 +531,7 @@ def create_app(
         if viewer is None:
             raise Failure("FOUR_VIEW_UNAVAILABLE", "Four-photo mode needs Hunyuan3D-2mv on the server's Mac.", 422)
         given = {name: upload for name, upload in views.items() if upload is not None}
-        if "front" not in given or len(given) < 2:
+        if "front" not in given or not any(name != "front" and name in given for name in VIEWS):
             raise Failure("INVALID_IMAGE", "Add the front photo and at least one more side.", 422)
         rate.check(upload_peer(request, settings.trusted_proxy_ips))
         queue = jobs(request)
@@ -563,9 +565,11 @@ def create_app(
         left: Annotated[UploadFile | None, File(description="A quarter turn to your left.")] = None,
         back: Annotated[UploadFile | None, File(description="From behind.")] = None,
         right: Annotated[UploadFile | None, File(description="A quarter turn to your right.")] = None,
+        top: Annotated[UploadFile | None, File(description="Optional view from above, for surface colour.")] = None,
+        bottom: Annotated[UploadFile | None, File(description="Optional view from below, for surface colour.")] = None,
     ) -> JobCreated:
-        """Four-photo mode: one shape from front, left, back and right photos (front plus at least one more)."""
-        views = {"front": front, "left": left, "back": back, "right": right}
+        """Shape from front plus another side. Optional top and bottom photos add surface colour."""
+        views = {"front": front, "left": left, "back": back, "right": right, "top": top, "bottom": bottom}
         return JobCreated(job_id=await queue_views(request, key, views), status="queued")
 
     @api.post(
@@ -721,8 +725,10 @@ def create_app(
         left: Annotated[UploadFile | None, File(description="A quarter turn to your left.")] = None,
         back: Annotated[UploadFile | None, File(description="From behind.")] = None,
         right: Annotated[UploadFile | None, File(description="A quarter turn to your right.")] = None,
+        top: Annotated[UploadFile | None, File(description="Optional view from above, for surface colour.")] = None,
+        bottom: Annotated[UploadFile | None, File(description="Optional view from below, for surface colour.")] = None,
     ) -> CaptureInfo:
-        """Public: the phone sends front, left, back and right photos; the job belongs to the desktop session."""
+        """Public: the phone sends side photos and optional top/bottom references to the desktop session."""
         response.headers["Cache-Control"] = "no-store"
         check_origin(request)
         record = require_capture(request, token)
@@ -735,7 +741,7 @@ def create_app(
             if not storage(request).claim_capture(token, job_id):
                 raise Failure("CAPTURE_USED", "This link was already used or has expired.", 409)
 
-        views = {"front": front, "left": left, "back": back, "right": right}
+        views = {"front": front, "left": left, "back": back, "right": right, "top": top, "bottom": bottom}
         await queue_views(request, record["owner"], views, claim)
         return CaptureInfo(expires_at=utc(record["expires"]), received=True)
 

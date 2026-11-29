@@ -11,6 +11,7 @@ from app.config import Settings
 from app.main import create_app
 from app.mesh import finish_mesh
 from app.multiview import (
+    DETAIL_VIEWS,
     FIT_SIZE,
     VIEWS,
     FittedPhoto,
@@ -140,6 +141,39 @@ def test_unseen_bottom_uses_unshadowed_bottle_colour() -> None:
     assert (dominant_lightness - bottom_lightness).max() < 12
 
 
+def test_optional_top_and_bottom_colour_existing_surfaces() -> None:
+    shape = trimesh.creation.box(extents=(0.85, 0.6, 0.5)).subdivide().subdivide()
+    base_photos = photos_of(shape)
+    colours = {"top": (50, 185, 160), "bottom": (140, 60, 165)}
+    detail_photos = {}
+    for name, (azimuth, elevation) in DETAIL_VIEWS.items():
+        view = OrthoView(np.array([azimuth, elevation, 0.0, np.log(155), 0.0, 0.0]), 256)
+        photo = Image.new("RGBA", (256, 256), colours[name] + (0,))
+        photo.putalpha(Image.fromarray(view.silhouette(shape).astype(np.uint8) * 255))
+        detail_photos[name] = photo
+    baseline = texture_from_views(shape, base_photos)
+    revised = texture_from_views(shape, {**base_photos, **detail_photos})
+    assert baseline is not None and revised is not None
+    before, old_report = baseline
+    after, new_report = revised
+    np.testing.assert_array_equal(before.faces, after.faces)
+    np.testing.assert_array_equal(before.vertices, after.vertices)
+    assert new_report.observed_fraction > old_report.observed_fraction + 0.15
+    for fit in new_report.views[-2:]:
+        assert fit.used_for_texture and fit.outline_iou > 0.95 and fit.azimuth_offset_deg is None
+    for name, direction in (("top", 1), ("bottom", -1)):
+        errors = []
+        for mesh in (before, after):
+            atlas = np.asarray(mesh.visual.material.baseColorTexture.convert("RGB"))  # type: ignore[union-attr]
+            uv = np.asarray(mesh.visual.uv)  # type: ignore[union-attr]
+            corners = uv[mesh.faces[mesh.face_normals[:, 1] * direction > 0.99]].mean(axis=1)
+            x = (corners[:, 0] * atlas.shape[1]).astype(int)
+            y = ((1 - corners[:, 1]) * atlas.shape[0]).astype(int)
+            expected = to_lab(np.array([colours[name]]) / 255)
+            errors.append(float(np.linalg.norm(to_lab(atlas[y, x] / 255) - expected, axis=1).mean()))
+        assert errors[0] > 20 and errors[1] < 1, (name, errors)
+
+
 def test_views_endpoint_needs_the_install_front_and_one_more_side(tmp_path: Path) -> None:
     seen: dict[str, object] = {}
 
@@ -154,6 +188,7 @@ def test_views_endpoint_needs_the_install_front_and_one_more_side(tmp_path: Path
     files = {"front": ("f.jpg", photo(), "image/jpeg"), "back": ("b.jpg", photo(), "image/jpeg")}
     with TestClient(create_app(Settings(data=tmp_path / "a"), runner)) as client:
         assert client.get("/health").json()["four_view_mode"] is False
+        assert client.get("/health").json()["surface_detail_views"] is False
         assert client.post("/v1/views", files=files).json()["error"]["code"] == "FOUR_VIEW_UNAVAILABLE"
 
     home = tmp_path / "hunyuan"
@@ -162,18 +197,22 @@ def test_views_endpoint_needs_the_install_front_and_one_more_side(tmp_path: Path
     (home / "Hunyuan3D-2").mkdir()
     with TestClient(create_app(Settings(data=tmp_path / "b", hunyuan_home=home), runner)) as client:
         assert client.get("/health").json()["four_view_mode"] is True
+        assert client.get("/health").json()["surface_detail_views"] is True
         only_front = client.post("/v1/views", files={"front": files["front"]})
         assert only_front.status_code == 422
-        accepted = client.post("/v1/views", files=files)
+        top = ("top.jpg", photo(), "image/jpeg")
+        assert client.post("/v1/views", files={"front": files["front"], "top": top}).status_code == 422
+        accepted = client.post("/v1/views", files={**files, "top": top})
         assert accepted.status_code == 202, accepted.text
         assert terminal(client, accepted.json()["job_id"])["status"] == "succeeded"
-    assert seen == {"kind": "views", "views": ["back.png", "front.png"]}
+    assert seen == {"kind": "views", "views": ["back.png", "front.png", "top.png"]}
 
 
-def test_phone_link_sends_four_photos_to_the_desktop_session(tmp_path: Path) -> None:
+def test_phone_link_sends_six_photos_to_the_desktop_session(tmp_path: Path) -> None:
     async def runner(
         provider: Provider, folder: Path, remove: bool, config: Settings, stage: Callable[[str], None]
     ) -> MeshInfo:
+        assert {p.name for p in (folder.parent / "views").iterdir()} == {f"{name}.png" for name in files}
         colored_box(folder / "raw.glb")
         return finish_mesh(folder / "raw.glb", folder / "model.glb", config.max_model, False)
 
@@ -183,7 +222,7 @@ def test_phone_link_sends_four_photos_to_the_desktop_session(tmp_path: Path) -> 
     (home / "Hunyuan3D-2").mkdir()
     origin = "https://vision.example.com"
     config = Settings(data=tmp_path / "data", hunyuan_home=home, public_app=origin)
-    files = {view: (f"{view}.jpg", photo(), "image/jpeg") for view in ("front", "left", "back", "right")}
+    files = {view: (f"{view}.jpg", photo(), "image/jpeg") for view in (*VIEWS, *DETAIL_VIEWS)}
     with TestClient(create_app(config, runner), base_url=origin) as client:
         token = client.post("/v1/captures").json()["token"]
         owner_cookies = dict(client.cookies)
@@ -230,8 +269,8 @@ def test_better_shape_is_opt_in_per_photo_job(tmp_path: Path) -> None:
     assert asked == [False, True]
 
 
-def test_four_photos_may_together_exceed_the_single_photo_limit(tmp_path: Path) -> None:
-    """Regression: four-photo uploads were held to one photo's size limit, which cut phones off mid-upload."""
+def test_six_photo_uploads_respect_the_multiview_body_limit(tmp_path: Path) -> None:
+    """Desktop and phone accept six photos even when they exceed the old four-photo body cap."""
     from io import BytesIO
 
     async def runner(
@@ -253,9 +292,10 @@ def test_four_photos_may_together_exceed_the_single_photo_limit(tmp_path: Path) 
     (home / "venv" / "bin" / "python").touch()
     (home / "Hunyuan3D-2").mkdir()
     origin = "https://vision.example.com"
-    limit = len(data) + 20_000  # one photo fits; four together are well over
+    limit = len(data) + 20_000
     config = Settings(data=tmp_path / "d", hunyuan_home=home, public_app=origin, max_upload=limit)
-    files = {view: (f"{view}.jpg", data, "image/jpeg") for view in ("front", "left", "back", "right")}
+    files = {view: (f"{view}.jpg", data, "image/jpeg") for view in (*VIEWS, *DETAIL_VIEWS)}
+    assert len(files) * len(data) > 4 * limit + 64 * 1024
     with TestClient(create_app(config, runner), base_url=origin) as client:
         assert client.post("/v1/views", files=files, headers={"Origin": origin}).status_code == 202
         token = client.post("/v1/captures").json()["token"]

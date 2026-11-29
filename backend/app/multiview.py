@@ -1,4 +1,4 @@
-"""Four-photo mode: texture a Hunyuan3D-2mv shape from front, left, back and right photos.
+"""Texture a Hunyuan3D-2mv shape from side photos and optional top and bottom photos.
 
 Each photo's camera is fitted to its outline (orthographic: Hunyuan3D-2mv is trained on level orthographic views;
 real photos at a few metres are close to that). The fit starts from the view's nominal direction and refines
@@ -24,6 +24,8 @@ from .texture import _dilate, _rasterize, _surface_atlas, to_lab, to_linear, to_
 # Camera direction for each view, in degrees about +Y; 0 is the model's front (+Z). "left" is a quarter turn to
 # the photographer's left, i.e. the camera on +X, which matches Hunyuan3D-2mv's convention.
 VIEWS = {"front": 0.0, "left": 90.0, "back": 180.0, "right": 270.0}
+# The front edge is at the bottom of the photo in both polar views.
+DETAIL_VIEWS = {"top": (0.0, 90.0), "bottom": (180.0, -90.0)}
 FIT_SIZE = 192
 PROXY_FACES = 3000
 ATLAS = 2048
@@ -45,6 +47,7 @@ class ViewFit(BaseModel):
     view: str
     outline_iou: float
     azimuth_offset_deg: float | None = None
+    used_for_texture: bool | None = None
 
 
 class MultiviewReport(BaseModel):
@@ -61,8 +64,7 @@ class OrthoView:
         self.toward = np.array(
             [np.cos(elevation) * np.sin(azimuth), np.sin(elevation), np.cos(elevation) * np.cos(azimuth)]
         )
-        right = np.cross(-self.toward, [0.0, 1.0, 0.0])
-        right /= np.linalg.norm(right)
+        right = np.array([np.cos(azimuth), 0.0, -np.sin(azimuth)])
         up = np.cross(right, -self.toward)
         self.right = np.cos(roll) * right + np.sin(roll) * up
         self.up = np.cos(roll) * up - np.sin(roll) * right
@@ -99,10 +101,12 @@ def _iou(a: np.ndarray, b: np.ndarray) -> float:
     return float((a & b).sum() / max((a | b).sum(), 1))
 
 
-def fit_view(proxy: trimesh.Trimesh, alpha: np.ndarray, azimuth: float) -> tuple[np.ndarray, float]:
+def fit_view(
+    proxy: trimesh.Trimesh, alpha: np.ndarray, azimuth: float, elevation: float = 0.0,
+) -> tuple[np.ndarray, float]:
     """Camera parameters for one photo (at FIT_SIZE) and the outline overlap they reach."""
     rows, cols = np.nonzero(alpha)
-    start = np.array([azimuth, 0.0, 0.0, 0.0, 0.0, 0.0])
+    start = np.array([azimuth, elevation, 0.0, 0.0, 0.0, 0.0])
     xy = OrthoView(start, FIT_SIZE).project(proxy.vertices)[:, :2]
     start[3] = np.log((rows.max() - rows.min() + 1) / max(np.ptp(xy[:, 1]), 1e-6))
     xy = OrthoView(start, FIT_SIZE).project(proxy.vertices)[:, :2]
@@ -279,22 +283,27 @@ def texture_from_views(
     proxy = shape.simplify_quadric_decimation(face_count=PROXY_FACES) if len(shape.faces) > PROXY_FACES else shape
     fitted: list[FittedPhoto] = []
     fits: list[ViewFit] = []
-    for name, nominal in VIEWS.items():
+    cameras = {**{name: (azimuth, 0.0) for name, azimuth in VIEWS.items()}, **DETAIL_VIEWS}
+    for name, (azimuth, elevation) in cameras.items():
         if name not in photos:
             continue
         framed = square(photos[name])
         alpha = np.asarray(framed.getchannel("A").resize((FIT_SIZE, FIT_SIZE))) > 127
-        params, iou = fit_view(proxy, alpha, nominal)
-        fits.append(ViewFit(view=name, outline_iou=round(iou, 3)))
+        if not alpha.any():
+            fits.append(ViewFit(view=name, outline_iou=0, used_for_texture=False))
+            continue
+        params, iou = fit_view(proxy, alpha, azimuth, elevation)
+        fits.append(ViewFit(view=name, outline_iou=round(iou, 3), used_for_texture=False))
         if iou >= MIN_VIEW_IOU:
             fitted.append(FittedPhoto(name, params, framed))
     if not fitted or fitted[0].name != "front":
         return None
-    refine_azimuths(proxy, fitted)
+    refine_azimuths(proxy, [photo for photo in fitted if photo.name in VIEWS])
     by_name = {photo.name: photo for photo in fitted}
     for fit in fits:
         if photo := by_name.get(fit.view):
-            fit.azimuth_offset_deg = round(float(photo.params[0]) - VIEWS[fit.view], 1)
+            if fit.view in VIEWS:
+                fit.azimuth_offset_deg = round(float(photo.params[0]) - VIEWS[fit.view], 1)
             if photo.refined_outline_iou is not None:
                 fit.outline_iou = round(photo.refined_outline_iou, 3)
 
@@ -306,6 +315,7 @@ def texture_from_views(
     weight_sum = np.zeros(len(rows))
     best_facing = np.full(len(rows), FACING, dtype=np.float32)
     fill_colours = np.zeros((len(rows), 3), dtype=np.float32)
+    fit_by_name = {fit.view: fit for fit in fits}
     for fitted_photo in fitted:
         params, framed = fitted_photo.params, fitted_photo.framed
         view = OrthoView(params.copy(), framed.width)
@@ -314,6 +324,7 @@ def texture_from_views(
         alpha = np.asarray(framed.getchannel("A").filter(ImageFilter.MinFilter(5))) > 230
         colour = np.asarray(framed.convert("RGB"), np.float32) / 255
         projection = _project_surface(view, mesh, points, normals, alpha, colour, GRAZING)
+        fit_by_name[fitted_photo.name].used_for_texture = bool(projection.visible.any())
         facing = projection.facing
         weight = np.clip((facing - GRAZING) / (FACING - GRAZING), 0, 1) ** 2 * projection.visible
         total += weight[:, None] * projection.pixels
@@ -343,7 +354,7 @@ def texture_from_views(
 
 def load_photos(folder: Path) -> dict[str, Image.Image]:
     photos: dict[str, Image.Image] = {}
-    for name in VIEWS:
+    for name in (*VIEWS, *DETAIL_VIEWS):
         path = folder / f"{name}-cutout.png"
         if path.is_file():
             with Image.open(path) as image:
