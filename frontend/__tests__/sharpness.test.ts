@@ -11,8 +11,8 @@ describe("photo sharpness", () => {
 
   it("places the warning threshold between calibrated sharp and blurred photos", () => {
     // verification/reconstruction/inputs/shoes.jpg, bilinear resize to 512 × 341.
-    // Its blurred copy uses a 2.6 px Gaussian at the same resolution.
-    expect(1.56).toBeLessThan(BLUR_THRESHOLD);
+    // Its blurred copy uses Chrome Canvas blur(2.6px) at the same resolution.
+    expect(3.09).toBeLessThan(BLUR_THRESHOLD);
     expect(277.97).toBeGreaterThan(BLUR_THRESHOLD);
   });
 });

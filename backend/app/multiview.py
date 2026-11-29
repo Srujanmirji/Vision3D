@@ -134,6 +134,7 @@ class FittedPhoto:
     name: str
     params: np.ndarray
     framed: Image.Image
+    refined_outline_iou: float | None = None
 
 
 @dataclass(frozen=True)
@@ -226,6 +227,7 @@ def _refine_photo(
     if new_iou < max(MIN_VIEW_IOU, old_iou - 0.04):
         return initial, None
     photo.params[0] = best
+    photo.refined_outline_iou = new_iou
     return proposed, (baseline, error)
 
 
@@ -293,6 +295,8 @@ def texture_from_views(
     for fit in fits:
         if photo := by_name.get(fit.view):
             fit.azimuth_offset_deg = round(float(photo.params[0]) - VIEWS[fit.view], 1)
+            if photo.refined_outline_iou is not None:
+                fit.outline_iou = round(photo.refined_outline_iou, 3)
 
     mapping, faces, uv = xatlas.parametrize(shape.vertices, shape.faces)
     mesh = trimesh.Trimesh(shape.vertices[mapping], faces, process=False)

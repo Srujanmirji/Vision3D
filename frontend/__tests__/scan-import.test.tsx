@@ -88,7 +88,7 @@ describe("four-photo input", () => {
 
   it("warns about blur on the affected tile without blocking generation", async () => {
     Object.assign(URL, { createObjectURL: vi.fn(() => "blob:view"), revokeObjectURL: vi.fn() });
-    sharpness.mockImplementation(async (file) => file.name === "view-1.jpg" ? 1.56 : 277.97);
+    sharpness.mockImplementation(async (file) => file.name === "view-1.jpg" ? 3.09 : 277.97);
     render(<FourViewPanel onJob={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "Preview cut-outs" })).not.toBeInTheDocument();
     const front = screen.getByLabelText("Front photo (required)");

@@ -72,6 +72,8 @@ def test_labelled_cylinder_recovers_non_quarter_angles_and_reduces_ghosting() ->
     assert set(scores) == {"left", "back", "right"}
     for fitted, angle in zip(photos, angles, strict=True):
         assert abs(fitted.params[0] - angle) <= 5, (fitted.name, fitted.params[0])
+        if fitted.name != "front":
+            assert fitted.refined_outline_iou is not None and fitted.refined_outline_iou > 0.95
     assert all(after < before * 0.65 for before, after in scores.values()), scores
 
 
