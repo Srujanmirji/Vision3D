@@ -174,6 +174,39 @@ def test_optional_top_and_bottom_colour_existing_surfaces() -> None:
         assert errors[0] > 20 and errors[1] < 1, (name, errors)
 
 
+def test_bottom_photo_with_good_outline_cannot_stain_the_side_bevel() -> None:
+    section = np.array([[0, -0.5], [0.30, -0.5], [0.42, -0.32], [0.42, 0.30], [0.36, 0.50], [0, 0.50]])
+    bottle = trimesh.creation.revolve(section, sections=64)
+    bottle.apply_transform(np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]]))
+    side_colour = (180, 125, 70)
+    bottom_colour = (220, 38, 111)
+
+    def reference(azimuth: float, elevation: float, colour: tuple[int, int, int]) -> Image.Image:
+        view = OrthoView(np.array([azimuth, elevation, 0.0, np.log(130), 0.0, 0.0]), FIT_SIZE)
+        image = Image.new("RGBA", (FIT_SIZE, FIT_SIZE), (*colour, 255))
+        image.putalpha(Image.fromarray(view.silhouette(bottle).astype(np.uint8) * 255))
+        return image
+
+    sides = {name: reference(azimuth, 0, side_colour) for name, azimuth in VIEWS.items()}
+    built = texture_from_views(bottle, {**sides, "bottom": reference(*DETAIL_VIEWS["bottom"], bottom_colour)})
+    assert built is not None
+    mesh, report = built
+    assert report.views[-1].outline_iou == 1.0 and report.views[-1].used_for_texture
+    y_facing = mesh.face_normals[:, 1]
+    uv = np.asarray(mesh.visual.uv)  # type: ignore[union-attr]
+    atlas = np.asarray(mesh.visual.material.baseColorTexture.convert("RGB"))  # type: ignore[union-attr]
+    for faces, expected, sample_count in (
+        ((y_facing < -0.30) & (y_facing > -0.90), side_colour, 128),
+        (y_facing < -0.99, bottom_colour, 64),
+    ):
+        samples = uv[mesh.faces[faces]].mean(axis=1)
+        x = (samples[:, 0] * atlas.shape[1]).astype(int)
+        y = ((1 - samples[:, 1]) * atlas.shape[0]).astype(int)
+        assert len(samples) == sample_count
+        distance = np.linalg.norm(to_lab(atlas[y, x] / 255) - to_lab(np.array([expected]) / 255), axis=1)
+        assert distance.max() < 1, distance.max()
+
+
 def test_views_endpoint_needs_the_install_front_and_one_more_side(tmp_path: Path) -> None:
     seen: dict[str, object] = {}
 
