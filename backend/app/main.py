@@ -166,6 +166,11 @@ def create_app(
         if settings.hunyuan_home
         else None
     )
+    texture_builder = (
+        Provider("retexture-local", "Rebuild texture on this Mac", str(settings.hunyuan_home), "retexture", True)
+        if settings.hunyuan_home
+        else None
+    )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -320,6 +325,7 @@ def create_app(
             four_view_mode=viewer is not None,
             surface_detail_views=viewer is not None,
             better_shape=settings.hunyuan_home is not None,
+            rebuild_texture=texture_builder is not None,
             provider_chain=capabilities,
             inference=jobs(request).inference_health(bool(providers)),
         )
@@ -526,9 +532,13 @@ def create_app(
         owner: str,
         views: dict[str, UploadFile | None],
         claim: Callable[[str], None] | None = None,
+        original: Model | None = None,
     ) -> str:
         """Validate, strip and queue a four-photo job. Shared by the desktop upload and the phone capture."""
-        if viewer is None:
+        provider = texture_builder if original else viewer
+        if provider is None:
+            if original:
+                raise Failure("REBUILD_TEXTURE_UNAVAILABLE", "Texture rebuilding needs local cut-out support.", 422)
             raise Failure("FOUR_VIEW_UNAVAILABLE", "Four-photo mode needs Hunyuan3D-2mv on the server's Mac.", 422)
         given = {name: upload for name, upload in views.items() if upload is not None}
         if "front" not in given or not any(name != "front" and name in given for name in VIEWS):
@@ -542,6 +552,11 @@ def create_app(
         folder = store.work / job_id / "views"
         folder.mkdir(parents=True, mode=0o700)
         try:
+            if original:
+                shutil.copyfile(store.path(original.id), folder.parent / "base.glb")
+                (folder.parent / "name.txt").write_text(f"{original.name} · New texture")
+                if placement := store.placement_snapshot(original.id):
+                    (folder.parent / "placement.json").write_text(placement)
             for name, upload in given.items():
                 raw = await read_photo(upload)
                 await run_in_threadpool(prepare_image, raw, folder / f"{name}.png")
@@ -550,11 +565,11 @@ def create_app(
             if claim:
                 claim(job_id)
             store.new_job(job_id, owner)
-            queue.enqueue(job_id, owner, (viewer,), False)
+            queue.enqueue(job_id, owner, (provider,), False)
         except BaseException:
             shutil.rmtree(folder.parent, ignore_errors=True)
             raise
-        event("views_queued", job_id=job_id, views=",".join(given))
+        event("retexture_queued" if original else "views_queued", job_id=job_id, views=",".join(given))
         return job_id
 
     @api.post("/v1/views", status_code=202, tags=["Jobs"], responses=api_errors(403, 413, 422, 429, 503))
@@ -571,6 +586,28 @@ def create_app(
         """Shape from front plus another side. Optional top and bottom photos add surface colour."""
         views = {"front": front, "left": left, "back": back, "right": right, "top": top, "bottom": bottom}
         return JobCreated(job_id=await queue_views(request, key, views), status="queued")
+
+    @api.post(
+        "/v1/models/{model_id}/texture/views", status_code=202, tags=["Jobs"],
+        responses=api_errors(403, 404, 413, 422, 429),
+    )
+    async def rebuild_texture(
+        request: Request,
+        model_id: str,
+        key: Owner,
+        front: Annotated[UploadFile, File(description="The object from the original front.")],
+        left: Annotated[UploadFile | None, File(description="A quarter turn to your left.")] = None,
+        back: Annotated[UploadFile | None, File(description="From behind.")] = None,
+        right: Annotated[UploadFile | None, File(description="A quarter turn to your right.")] = None,
+        top: Annotated[UploadFile | None, File(description="Optional photo from above.")] = None,
+        bottom: Annotated[UploadFile | None, File(description="Optional photo from below.")] = None,
+    ) -> JobCreated:
+        """Bake replacement photos onto a saved multiview mesh and create a private comparison draft."""
+        original = require_model(request, model_id, key)
+        if original.multiview is None:
+            raise Failure("INVALID_REQUEST", "Texture rebuilding needs a model made from multiple side photos.", 422)
+        views = {"front": front, "left": left, "back": back, "right": right, "top": top, "bottom": bottom}
+        return JobCreated(job_id=await queue_views(request, key, views, original=original), status="queued")
 
     @api.post(
         "/v1/models/{model_id}/better-shape",
@@ -790,6 +827,30 @@ def create_app(
             content_disposition_type="attachment" if attachment else "inline",
             headers={"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"},
         )
+
+    @api.get(
+        "/v1/jobs/{job_id}/texture/glb", response_class=FileResponse,
+        tags=["Models"], responses={**DOWNLOAD, **api_errors(404)},
+    )
+    async def texture_draft_glb(request: Request, job_id: str, key: Owner) -> FileResponse:
+        """Preview an unsaved texture draft with the requesting session's cookie."""
+        if not storage(request).has_texture_draft(job_id, key):
+            raise Failure("NOT_FOUND", "Texture preview not found.", 404)
+        return glb_response(request, job_id)
+
+    @api.post("/v1/jobs/{job_id}/texture/save", tags=["Models"], responses=api_errors(403, 404))
+    async def save_texture(request: Request, job_id: str, key: Owner) -> Model:
+        """Keep a texture draft as a separate model. Repeating the save returns that same model."""
+        job = require_job(request, job_id, key)
+        if job.provider == "retexture-local" and (saved := storage(request).save_texture_draft(job_id, key)):
+            return saved
+        raise Failure("NOT_FOUND", "Texture preview not found.", 404)
+
+    @api.delete("/v1/jobs/{job_id}/texture", status_code=204, tags=["Models"], responses=api_errors(403, 404))
+    async def discard_texture(request: Request, job_id: str, key: Owner) -> None:
+        """Discard an unsaved texture draft."""
+        require_job(request, job_id, key)
+        storage(request).discard_texture_draft(job_id, key)
 
     @api.head(
         "/v1/models/{model_id}/glb", response_class=FileResponse, tags=["Models"], responses=api_errors(404)

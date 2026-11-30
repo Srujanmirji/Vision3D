@@ -3,6 +3,10 @@
 |---|---|---|
 | POST | /v1/jobs | multipart image, optional supported options; 202 job_id/status |
 | POST | /v1/views | side photos for shape, optional top and bottom photos for surface colour; 202 job_id/status |
+| POST | /v1/models/{id}/texture/views | same photo fields as /v1/views, projected onto an existing multiview mesh |
+| GET | /v1/jobs/{id}/texture/glb | private GLB preview for a completed texture draft |
+| POST | /v1/jobs/{id}/texture/save | save the draft as a separate library model |
+| DELETE | /v1/jobs/{id}/texture | discard an unsaved draft |
 | POST | /v1/preprocessing/foreground | local SF3D foreground preview; transparent PNG, grayscale PNG and crop bounds |
 | GET | /v1/jobs | session-scoped job history with limit and offset |
 | GET | /v1/jobs/{id} | status, stage, progress, error, model_id and provider |
@@ -48,6 +52,7 @@ The server retries transient transport failures once within the same deadline an
 - `POST /v1/scans` takes 20–120 `images` (each within the photo limit, 200 MB in total) and returns `202 {job_id}`. Without Object Capture installed it returns `SCAN_MODE_UNAVAILABLE` (422). `/health` reports `scan_mode` and `scan_photo_range`.
 - `POST /v1/models/import` takes one `model` binary glTF. It is validated like generated output, with at most 100,000 triangles and the model byte limit, and returns `202 {job_id}`.
 - `POST /v1/views` and the phone capture `/views` endpoint require `front` and at least one of `left`, `back` and `right`. With `surface_detail_views: true` in `/health`, they also accept optional `top` and `bottom` multipart images. The request limit is six times the per-photo limit plus 64 KiB of multipart overhead. Top and bottom contribute to the texture on the existing geometry. Multiview model metadata includes `used_for_texture` for each supplied view.
+- With `rebuild_texture: true` in `/health`, the model texture route accepts the same fields for an owned multiview model. It returns `202` with a job ID. Poll `GET /v1/jobs/{id}` and cancel active jobs with `DELETE /v1/jobs/{id}`. A successful draft has no library model ID until saved. Preview, save and discard require the original job owner's session. Saving is idempotent while the saved model exists. Unsaved drafts expire after 24 hours and are cleaned on the retention schedule.
 
 ## Phone capture
 

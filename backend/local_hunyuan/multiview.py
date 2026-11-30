@@ -44,9 +44,7 @@ def cutout(path: Path, remover: BackgroundRemover | None) -> tuple[Image.Image, 
     return rgba, remover
 
 
-def main() -> None:
-    folder, target = Path(sys.argv[1]), sys.argv[2]
-    start = time.perf_counter()
+def cutout_views(folder: Path) -> dict[str, Image.Image]:
     images: dict[str, Image.Image] = {}
     remover = None
     for view in (*VIEWS, *DETAIL_VIEWS):
@@ -55,6 +53,15 @@ def main() -> None:
             framed.save(folder / f"{view}-cutout.png")
             if view in VIEWS:
                 images[view] = framed
+    return images
+
+
+def main() -> None:
+    folder, target = Path(sys.argv[1]), sys.argv[2]
+    start = time.perf_counter()
+    images = cutout_views(folder)
+    if target == "--cutouts-only":
+        return
     if "front" not in images:
         raise SystemExit("front.png is required")
     device = "mps" if torch.backends.mps.is_available() else "cpu"

@@ -147,6 +147,7 @@ class Health(BaseModel):
     surface_detail_views: bool = False
     # The optional slower hybrid shape step can be requested per photo job.
     better_shape: bool = False
+    rebuild_texture: bool = False
     provider_chain: list[Capability]
     inference: InferenceHealth
 
