@@ -76,6 +76,7 @@ export interface HealthResponse {
   /** False when generation runs only on the server's own machine; consent is then not needed. */
   external_processing?: boolean;
   foreground_preview?: boolean;
+  rebuild_texture?: boolean;
   /** Object Capture is installed on the server's Mac: many photos of one object, measured geometry. */
   scan_mode?: boolean;
   scan_photo_range?: [number, number];
@@ -508,11 +509,36 @@ export function hasShapePhotos(views: FourViews): boolean {
 
 /** Front plus at least one side for shape, with optional top and bottom texture photos. */
 export async function createViewsJob(views: FourViews, signal?: AbortSignal): Promise<JobCreatedResponse> {
+  return sendViews("/v1/views", views, signal);
+}
+
+async function sendViews(path: string, views: FourViews, signal?: AbortSignal): Promise<JobCreatedResponse> {
   const formData = new FormData();
   for (const [view, file] of Object.entries(views)) {
     if (file) formData.append(view, await shrinkForUpload(file, VIEW_UPLOAD_MAX_EDGE));
   }
-  return requestJson<JobCreatedResponse>("/v1/views", { method: "POST", body: formData, signal }, SCAN_UPLOAD_TIMEOUT_MS);
+  return requestJson<JobCreatedResponse>(path, { method: "POST", body: formData, signal }, SCAN_UPLOAD_TIMEOUT_MS);
+}
+
+export function rebuildTexture(modelId: string, views: FourViews, signal?: AbortSignal): Promise<JobCreatedResponse> {
+  return sendViews(`/v1/models/${encodeURIComponent(modelId)}/texture/views`, views, signal);
+}
+
+function textureDraftPath(jobId: string): string {
+  return `/v1/jobs/${encodeURIComponent(jobId)}/texture`;
+}
+
+export function texturePreviewUrl(jobId: string): string {
+  return `${getApiBaseUrl()}${textureDraftPath(jobId)}/glb`;
+}
+
+export async function saveTexture(jobId: string, signal?: AbortSignal): Promise<ModelAsset> {
+  const model = await requestJson<ModelAsset>(`${textureDraftPath(jobId)}/save`, { method: "POST", signal });
+  return proxyPrivateAsset(model);
+}
+
+export async function discardTexture(jobId: string, signal?: AbortSignal): Promise<void> {
+  await request(textureDraftPath(jobId), { method: "DELETE", signal }, async () => undefined);
 }
 
 /** Re-run an existing quick one-photo model with the slower hybrid shape step; the result is a new model. */
@@ -615,6 +641,7 @@ export function jobStageLabel(stage?: string | null): string | undefined {
     case "downloading": return "Retrieving the generated mesh";
     case "validating": return "Validating the GLB and preparing the asset";
     case "refining_shape": return "Refining the shape with Hunyuan3D-2mini (about 2 minutes)";
+    case "rebuilding_texture": return "Projecting the photos onto the saved mesh";
     default: return stage ?? undefined;
   }
 }

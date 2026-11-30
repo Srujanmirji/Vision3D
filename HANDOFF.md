@@ -1,5 +1,13 @@
 # Vision3D engineering handoff
 
+## Rebuild texture — 30 November 2026
+
+On the detail page for a multiview model, **Rebuild texture** takes a front photo and at least one other side. Top and Bottom are optional. The local worker uses the existing cut-out and texture projection steps and compares oriented triangles against the saved mesh before publishing. The comparison opens in Unlit with shared camera presets. The owner can save the draft as a separate model or discard it. The original and its share links remain available. The API advertises `rebuild_texture` when the local Hunyuan installation is configured. See [API.md](API.md) for routes and draft retention.
+
+An isolated production frontend and local FastAPI backend rebuilt the Nivea bottle from four real photos in 90.8 seconds from browser submission to comparison. The downloaded preview and saved GLB matched byte for byte. The original and rebuilt files had the same coordinates and winding for all 40,000 triangles. The browser verified private access, library visibility, comparison and download. Ruff, mypy, TypeScript, ESLint, 107 backend tests with four skipped, 107 frontend tests and the production build passed.
+
+The rebuild uses the existing texture bake. The bottle-specific glare test and an overhead-photo comparison remain research work. The feature has no public deployment.
+
 ## Detail-preserving mesh reduction — 30 November 2026
 
 The Hunyuan multiview worker uses `local_hunyuan/detail_reduction.py` to compare the existing output with a crease-weighted candidate at the current triangle budget. The candidate must preserve geometry checks and improve sampled sharp-region distance before being selected. The worker uses PyMeshLab already installed by the Hunyuan setup. A direct worker run includes the selected method in its JSON diagnostic.

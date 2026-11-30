@@ -1,5 +1,11 @@
 # Reconstruction quality report
 
+## Texture-only rebuild on the Nivea bottle (30 November 2026)
+
+The browser uploaded four real side photos to an isolated local API and reached the comparison in 90.8 seconds. The original GLB was 2,551,744 bytes and the rebuilt GLB was 2,552,872 bytes. An independent comparison of the downloaded files matched the coordinates and winding of all 40,000 triangles. The four-photo rebuild still shows the cap seam because the side photos contain highlights.
+
+A separate, cap-only glare experiment used darker secondary observations where both cameras could see the surface. In the Unlit top render, adjacent-pixel brightness jumps above 16/255 fell from 397 to 84 within the sampled cap interior. The compared front label pixels matched. This measures seam contrast on one bottle. A true overhead photo and tests on other surfaces are pending. The app uses the existing general-purpose bake.
+
 ## Detail-preserving mesh reduction (30 November 2026)
 
 The multiview shape worker now tries a crease-weighted reduction at the existing 40,000-triangle target. Sharp edges get higher collapse costs. The candidate must fit the dense mesh better at sharp features and pass checks for triangle budget, bounds, connected components, Euler number, watertightness and sampled whole-surface error. The worker retains the upstream Hunyuan reduction when the candidate fails a check. It skips reduction when the input is within budget. [PyMeshLab weighted simplification](https://pymeshlab.readthedocs.io/en/latest/filter_list.html#meshing-decimation-quadric-edge-collapse)

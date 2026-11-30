@@ -24,6 +24,7 @@ import { AppShell } from "@/components/sidebar/AppShell";
 import { QrArDialog } from "@/components/ar-dialog/QrArDialog";
 import { ExportDialog } from "@/components/export-dialog/ExportDialog";
 import { InteractiveModelCanvas } from "@/components/viewer/InteractiveModelCanvas";
+import { RebuildTexture } from "@/components/viewer/RebuildTexture";
 import {
   CAMERA_PRESETS,
   DEFAULT_FOV_DEG,
@@ -76,6 +77,7 @@ export default function ModelDetailPage({ params }: ModelDetailPageProps) {
   const stageRef = useRef<HTMLElement>(null);
 
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
+  const [canRebuildTexture, setCanRebuildTexture] = useState(false);
   const [model, setModel] = useState<ModelAsset | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiErrorPayload | null>(null);
@@ -124,7 +126,10 @@ export default function ModelDetailPage({ params }: ModelDetailPageProps) {
     setPresetVersion((v) => v + 1);
 
     checkHealth()
-      .then(() => setBackendOnline(true))
+      .then((health) => {
+        setBackendOnline(true);
+        setCanRebuildTexture(health.rebuild_texture === true);
+      })
       .catch(() => setBackendOnline(false));
 
     if (id === "sample" || id === SAMPLE_MODEL.id) {
@@ -722,7 +727,10 @@ export default function ModelDetailPage({ params }: ModelDetailPageProps) {
               </AlertBanner>
 
               {!model.is_sample ? (
-                <div className="mt-auto pt-3 border-t border-border-subtle/80">
+                <div className="mt-auto flex flex-col gap-2 pt-3 border-t border-border-subtle/80">
+                  {canRebuildTexture && model.multiview && (
+                    <RebuildTexture key={model.id} model={model} onSaved={(savedId) => router.push(`/models/${savedId}`)} />
+                  )}
                   <Button
                     variant="ghost"
                     size="md"

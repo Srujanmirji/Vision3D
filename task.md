@@ -1,6 +1,13 @@
 # Implementation checklist
 Mark tasks complete only after verification.
 
+## Rebuild texture — 30 November 2026
+
+- [x] Rebake photos on an owned multiview mesh without running shape inference. Verify the triangle coordinates and winding before publishing the private draft.
+- [x] Compare the original and rebuilt texture in Unlit from shared camera presets. Let the owner save a separate model or discard the draft.
+- [x] Verify owner access, restart recovery, saving, discarding and the real four-photo Nivea flow through GLB download. See [HANDOFF.md](HANDOFF.md).
+- [ ] Compare with a straight-down photo of the Nivea cap and test glare handling across other materials.
+
 ## Detail-preserving mesh reduction — 30 November 2026
 
 - [x] Add a crease-weighted candidate to the existing Hunyuan multiview reduction and pass through the legacy result when the candidate fails geometry checks.
