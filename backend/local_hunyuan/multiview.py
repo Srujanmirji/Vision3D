@@ -13,17 +13,19 @@ import sys
 import time
 from pathlib import Path
 
+from detail_reduction import reduce_detail
+
 sys.path.insert(0, os.environ["HUNYUAN_CODE"])
 
-import torch  # noqa: E402
-from hy3dgen.rembg import BackgroundRemover  # noqa: E402
-from hy3dgen.shapegen import (  # noqa: E402
+import torch
+from hy3dgen.rembg import BackgroundRemover
+from hy3dgen.shapegen import (
     DegenerateFaceRemover,
     FaceReducer,
     FloaterRemover,
     Hunyuan3DDiTFlowMatchingPipeline,
 )
-from PIL import Image  # noqa: E402
+from PIL import Image
 
 VIEWS = ("front", "left", "back", "right")
 DETAIL_VIEWS = ("top", "bottom")
@@ -71,9 +73,13 @@ def main() -> None:
         generator=torch.manual_seed(SEED),
         output_type="trimesh",
     )[0]
-    mesh = FaceReducer()(DegenerateFaceRemover()(FloaterRemover()(mesh)), max_facenum=MAX_FACES)
-    mesh.export(target)
-    print(json.dumps({"seconds": round(time.perf_counter() - start, 2), "views": list(images)}), flush=True)
+    dense = DegenerateFaceRemover()(FloaterRemover()(mesh))
+    reduced = reduce_detail(dense, MAX_FACES, FaceReducer())
+    reduced.mesh.export(target)
+    print(json.dumps({
+        "seconds": round(time.perf_counter() - start, 2), "views": list(images),
+        "reduction": reduced.method, "dense_faces": len(dense.faces), "faces": len(reduced.mesh.faces),
+    }), flush=True)
 
 
 if __name__ == "__main__":
