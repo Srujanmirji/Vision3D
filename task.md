@@ -1,6 +1,15 @@
 # Implementation checklist
 Mark tasks complete only after verification.
 
+## Multiview texture quality — 30 November 2026
+
+- [x] Rank and assign primary surface-patch views, blend agreeing colours, match side-photo exposure and constrain Top/Bottom to the ends.
+- [x] Validate displaced print, unreliable overlaps and bottom spill in regression tests. Compare the old and new bake on five archived synthetic view sets with geometry held fixed. Mean colour error fell on all five at the measured sample views.
+- [x] Verify all ten exported GLBs have matching geometry within each before/after pair and render in Chromium. Ruff, strict mypy, 100 backend tests (4 skipped), TypeScript, ESLint and 107 frontend tests passed.
+- [ ] Verify the bake on real, labelled photos with a visible label seam, openings, or thin structures. Save before/after Unlit views and confirm that the chosen variant helps independently of camera refinement.
+- [ ] Evaluate perspective and photo feature matching, then test mesh refinements against held-out views.
+- [ ] Release after owner approval.
+
 ## Guided Capture first slice — 29 November 2026
 
 - [x] Add a third capture option for bottles/cans and boxes/packages. Support a phone QR, the current device camera and the existing own-photos upload.

@@ -1,5 +1,11 @@
 # Vision3D engineering handoff
 
+## Multiview texture quality — 30 November 2026
+
+The local multiview texture bake selects a primary camera per connected group of near-tie faces, blends only agreeing colours, matches exposure and white balance from reliable side-view overlap, and restricts Top and Bottom to near-horizontal surfaces. The model schema and manual or Guided Capture flows need no frontend changes.
+
+The five frozen-mesh synthetic comparisons all reduced mean colour error against their supplied view sets. A controlled bottom-photo regression verifies that side bevels keep their original colour even when an incorrectly coloured Bottom photo has a perfect outline fit. See [the reconstruction report](RECONSTRUCTION_QUALITY_REPORT.md) for the measured geometries, colour errors, timings and limits. Real-photo validation and the camera and geometry phases remain open. Production has not switched to this bake.
+
 ## Guided Capture first slice — 29 November 2026
 
 **Guided Capture** is the third Input Images option when the backend advertises four-photo mode. It can start on the current device or add `views=1&guided=1` to the existing expiring phone capture link. It uses the existing foreground preview and multiview generation endpoints. The printable sheet is at `/guided-capture-turntable.html`.

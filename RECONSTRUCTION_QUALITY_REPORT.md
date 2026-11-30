@@ -1,5 +1,32 @@
 # Reconstruction quality report
 
+## Patch-based multiview texture bake (30 November 2026)
+
+The bake now chooses a primary camera for each surface patch, using visibility, facing angle and fitted pixel density. Adjacent mesh faces can use the same camera when their source scores nearly tie. At a texel, a second observation contributes only when its corrected colour agrees with the primary one. Top and Bottom are limited to the corresponding near-horizontal faces. Side-photo colour is matched in linear RGB using bounded channel gains from reliable overlapping points, anchored to Front. Flat, inconsistent and disconnected overlap leaves the corresponding view uncorrected. The existing outline fitting, Hunyuan shape, texture size and public model contract are retained.
+
+### Fixed-mesh comparison
+
+Five archived synthetic multiview sets from `verification/quality/fourview/<case>/views` were baked with the baseline from `3bdf6e9` and the revised bake. Each pair used the same shape and the same four images. The sneaker and suitcase used their retained Hunyuan shapes. The chair, robot and radio used their retained hybrid meshes. Geometry, face ordering and coverage matched for each before/after pair. All ten GLBs passed the production finish step and rendered through `verification/quality/views.mjs` in Unlit mode.
+
+The colour metric is mean CIE76 difference from the supplied view on visible regions facing the camera with a cosine greater than 0.75. It measures agreement with the supplied rendered photos. The physical photo comparison and held-out shape checks are pending.
+
+| Fixture | Surface samples | Mean ΔE76 before → after | Bake seconds before → after | Coverage |
+|---|---:|---:|---:|---:|
+| Sneaker | 8,684 | 2.373 → 0.389 | 16.11 → 16.18 | 59.0% |
+| Chair | 11,899 | 0.477 → 0.225 | 12.82 → 13.17 | 92.2% |
+| Toy robot | 10,702 | 0.774 → 0.294 | 10.77 → 11.17 | 90.7% |
+| Radio | 12,268 | 0.473 → 0.345 | 15.67 → 17.58 | 80.4% |
+| Suitcase | 13,912 | 0.578 → 0.234 | 15.14 → 15.28 | 87.1% |
+
+On the controlled bottle fixture, an intentionally wrong-coloured Bottom photo had outline IoU **1.00**. The prior bake produced **32.93** mean ΔE76 across 128 side bevel samples. The revised bake measured **0.00** on those samples and preserved the expected Bottom colour at all 64 sampled underside triangles. Separate tests verify that a displaced high-contrast observation contributes no colour to a clear primary letter, small compatible colour differences still blend, and a known exposure and white-balance shift is recovered within the configured bounds.
+
+```sh
+cd backend
+../.venv/bin/python -m pytest -q tests/test_texture_blend.py tests/test_multiview.py
+```
+
+The real-photo comparison needs the original photos from the bottle or equivalent named views from another object. The next camera and geometry phases need matching reference views so they can be evaluated separately from the bake. Material, image resolution and camera-fitting changes were outside this pass.
+
 ## Four-photo alignment, fill and viewer lighting (29 November 2026)
 
 ### Alignment and unseen surfaces
