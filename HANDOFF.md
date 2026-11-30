@@ -1,5 +1,11 @@
 # Vision3D engineering handoff
 
+## Detail-preserving mesh reduction — 30 November 2026
+
+The Hunyuan multiview worker uses `local_hunyuan/detail_reduction.py` to compare the existing output with a crease-weighted candidate at the current triangle budget. The candidate must preserve geometry checks and improve sampled sharp-region distance before being selected. The worker uses PyMeshLab already installed by the Hunyuan setup. A direct worker run includes the selected method in its JSON diagnostic.
+
+The benchmark used the real worker environment and frozen dense outputs from three archived reconstructions. It preserved the thin ring opening and improved crease measurements for the electronics, chair and shoe at equal face counts. See [the reconstruction report](RECONSTRUCTION_QUALITY_REPORT.md) for the split between the weighting experiment and the worker comparison. Production rollout and fresh capture-to-GLB acceptance are pending.
+
 ## Multiview texture quality — 30 November 2026
 
 The local multiview texture bake selects a primary camera per connected group of near-tie faces, blends only agreeing colours, matches exposure and white balance from reliable side-view overlap, and restricts Top and Bottom to near-horizontal surfaces. The model schema and manual or Guided Capture flows need no frontend changes.

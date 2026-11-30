@@ -1,6 +1,13 @@
 # Implementation checklist
 Mark tasks complete only after verification.
 
+## Detail-preserving mesh reduction — 30 November 2026
+
+- [x] Add a crease-weighted candidate to the existing Hunyuan multiview reduction and pass through the legacy result when the candidate fails geometry checks.
+- [x] Compare the same triangle budget on archived electronics, furniture and shoe meshes and verify a synthetic ring opening. Render all six archived reduced GLBs.
+- [x] Pass Ruff, strict mypy, 105 backend tests (4 skipped), TypeScript, ESLint and 107 frontend tests.
+- [ ] Verify the same flow with fresh guided photo sets and release after owner approval.
+
 ## Multiview texture quality — 30 November 2026
 
 - [x] Rank and assign primary surface-patch views, blend agreeing colours, match side-photo exposure and constrain Top/Bottom to the ends.

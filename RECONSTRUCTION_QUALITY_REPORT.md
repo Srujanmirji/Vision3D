@@ -1,5 +1,25 @@
 # Reconstruction quality report
 
+## Detail-preserving mesh reduction (30 November 2026)
+
+The multiview shape worker now tries a crease-weighted reduction at the existing 40,000-triangle target. Sharp edges get higher collapse costs. The candidate must fit the dense mesh better at sharp features and pass checks for triangle budget, bounds, connected components, Euler number, watertightness and sampled whole-surface error. The worker retains the upstream Hunyuan reduction when the candidate fails a check. It skips reduction when the input is within budget. [PyMeshLab weighted simplification](https://pymeshlab.readthedocs.io/en/latest/filter_list.html#meshing-decimation-quadric-edge-collapse)
+
+### Same-budget comparison
+
+The worker was evaluated on three archived dense Hunyuan reconstructions generated from real photographs. Each case used Hunyuan's existing cleanup and the same dense input for both paths. Mean silhouette IoU came from 12 fixed views with the dense shape as the reference. Crease RMS measures distance from sharp-region points on that dense shape to the reduced surface, in model units.
+
+| Input | Dense triangles | Reduced triangles, both | Crease RMS before → after | Mean silhouette IoU before → after |
+|---|---:|---:|---:|---:|
+| Electronics | 341,993 | 39,999 | 0.0001588 → 0.0000675 | 0.99605 → 0.99611 |
+| Furniture | 258,328 | 40,000 | 0.1223880 → 0.0000365 | 0.86821 → 0.99693 |
+| Shoe | 244,736 | 40,000 | 0.0097906 → 0.0000377 | 0.97689 → 0.99771 |
+
+The worker selected the detail candidate for all three. All six exported meshes rendered through the six-view helper. The existing reducer distorted the seat and legs of the archived chair. The selected result retained them. On electronics, the independent whole-surface RMS moved from 0.0001034 to 0.0001111 while crease error decreased. The complete reducer selection took about 2.6–3.8 seconds per archived mesh on this Mac. A synthetic ring retained its opening and watertightness from 3,072 to 600 triangles.
+
+The large chair and shoe gains compare the existing worker path, which passes through PLY, with the new array-based candidate. A separate controlled comparison of unweighted and weighted array-based reductions on duplicate-cleaned versions of those same archives reduced crease RMS by **50–58%** across the three inputs, with small and mixed silhouette changes. This separates the crease weighting effect from the larger differences in the end-to-end reduction path.
+
+These measurements assess how much of an already reconstructed dense mesh survives reduction. Accuracy against a measured real object and the effect on fresh capture-to-GLB jobs remain open.
+
 ## Patch-based multiview texture bake (30 November 2026)
 
 The bake now chooses a primary camera for each surface patch, using visibility, facing angle and fitted pixel density. Adjacent mesh faces can use the same camera when their source scores nearly tie. At a texel, a second observation contributes only when its corrected colour agrees with the primary one. Top and Bottom are limited to the corresponding near-horizontal faces. Side-photo colour is matched in linear RGB using bounded channel gains from reliable overlapping points, anchored to Front. Flat, inconsistent and disconnected overlap leaves the corresponding view uncorrected. The existing outline fitting, Hunyuan shape, texture size and public model contract are retained.
