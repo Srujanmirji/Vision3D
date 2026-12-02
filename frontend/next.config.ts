@@ -10,11 +10,10 @@ const configuredApi = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
 const apiOrigin = configuredApi && /^https?:\/\//i.test(configuredApi)
   ? new URL(configuredApi).origin
   : "";
-const csp = [
+const baseDirectives = [
   "default-src 'self'",
   "base-uri 'self'",
   "object-src 'none'",
-  "frame-ancestors 'none'",
   "form-action 'self'",
   `script-src 'self' 'unsafe-inline' ${dev ? "'unsafe-eval'" : "'wasm-unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline'",
@@ -23,7 +22,9 @@ const csp = [
   "media-src 'self' blob: data:",
   "worker-src 'self' blob:",
   `connect-src 'self' blob: data: ${apiOrigin}${dev ? " ws: wss:" : ""}`.trim(),
-].join("; ");
+];
+const csp = [...baseDirectives, "frame-ancestors 'none'"].join("; ");
+const embedCsp = [...baseDirectives, "frame-ancestors *"].join("; ");
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -42,11 +43,22 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        source: "/:path*",
+        source: "/((?!embed(?:/|$)).*)",
         headers: [
           { key: "Content-Security-Policy", value: csp },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
+          ...(publicHttps && !dev ? [{ key: "Strict-Transport-Security", value: "max-age=31536000" }] : []),
+        ],
+      },
+      {
+        source: "/embed/:token",
+        headers: [
+          { key: "Content-Security-Policy", value: embedCsp },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
           ...(publicHttps && !dev ? [{ key: "Strict-Transport-Security", value: "max-age=31536000" }] : []),
         ],
       },

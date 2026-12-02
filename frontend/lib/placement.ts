@@ -8,6 +8,7 @@ export const IDENTITY_PLACEMENT: Placement = {
   measurements: [],
   stretch: false,
   unit: "cm",
+  material: "default",
 };
 
 export const SIZE_UNITS: readonly { value: SizeUnit; label: string; metres: number }[] = [

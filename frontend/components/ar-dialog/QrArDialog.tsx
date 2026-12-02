@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Clock, Copy, ExternalLink, QrCode, Share2, Smartphone } from "lucide-react";
+import { Check, Clock, Code2, Copy, ExternalLink, QrCode, Share2, Smartphone } from "lucide-react";
 import QRCode from "qrcode";
 import {
   createShareLink,
@@ -41,6 +41,7 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedEmbed, setCopiedEmbed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [expired, setExpired] = useState(false);
   const [remainingText, setRemainingText] = useState<string | null>(null);
@@ -71,6 +72,7 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
     setExpiresAt(null);
     setRemainingText(null);
     setCopied(false);
+    setCopiedEmbed(false);
     setExpired(false);
     setShareId(null);
     setLinks([]);
@@ -176,6 +178,22 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
       setActionError(formatUserError(err).message);
     } finally {
       setRevoking(null);
+    }
+  };
+
+  const embedUrl = shareUrl ? shareUrl.replace("/ar/", "/embed/") : null;
+  const embedSnippet = embedUrl
+    ? `<iframe src="${embedUrl}" title="${(model?.name ?? "Vision3D Model").replace(/"/g, "&quot;")}" width="640" height="420" style="border:0;border-radius:12px;" loading="lazy" allow="xr-spatial-tracking; fullscreen"></iframe>`
+    : null;
+
+  const handleCopyEmbed = async () => {
+    if (!embedSnippet || expired) return;
+    try {
+      await navigator.clipboard.writeText(embedSnippet);
+      setCopiedEmbed(true);
+      setTimeout(() => setCopiedEmbed(false), 2000);
+    } catch {
+      setActionError("Copying was blocked by the browser. Select the embed snippet below and copy it.");
     }
   };
 
@@ -311,6 +329,36 @@ export function QrArDialog({ open, onClose, model }: QrArDialogProps) {
               className="mt-1 min-h-[44px] w-full rounded-[10px] border border-border-subtle bg-obsidian px-3 font-mono text-[11px] text-ink-primary"
             />
           </label>
+          {embedSnippet ? (
+            <div className="mt-3 border-t border-border-subtle/60 pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-secondary">
+                  <Code2 className="h-3.5 w-3.5 text-copper" />
+                  <span>Embed 3D Viewer (&lt;iframe /&gt;)</span>
+                </span>
+                <Button variant="secondary" size="sm" onClick={() => void handleCopyEmbed()}>
+                  {copiedEmbed ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Copied Embed</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5 text-ink-secondary" />
+                      <span>Copy Embed Code</span>
+                    </>
+                  )}
+                </Button>
+              </div>
+              <input
+                readOnly
+                aria-label="HTML iframe embed code"
+                value={embedSnippet}
+                onFocus={(event) => event.currentTarget.select()}
+                className="mt-1.5 min-h-[40px] w-full rounded-[10px] border border-border-subtle bg-obsidian px-3 font-mono text-[11px] text-ink-primary"
+              />
+            </div>
+          ) : null}
         </div>
       )}
 

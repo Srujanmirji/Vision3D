@@ -47,12 +47,17 @@ export function CreateWorkspace() {
   const requestedSample = searchParams.get("sample");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const viewportStageRef = useRef<HTMLDivElement>(null);
   const requestRef = useRef<AbortController | null>(null);
   const pollingBudget = useRef<number | undefined>(undefined);
   const previewRef = useRef<string | null>(null);
+  const backPreviewRef = useRef<string | null>(null);
 
   const [photoCount, setPhotoCount] = useState<PhotoCount>("one");
   const [betterShape, setBetterShape] = useState(false);
+  const [delight, setDelight] = useState(false);
+  const [depthRatio, setDepthRatio] = useState(0.35);
+  const [backImage, setBackImage] = useState<ValidatedImageInfo | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
 
@@ -247,9 +252,22 @@ export function CreateWorkspace() {
   useEffect(
     () => () => {
       if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+      if (backPreviewRef.current) URL.revokeObjectURL(backPreviewRef.current);
     },
     []
   );
+
+  function handleBackImageValidated(info: ValidatedImageInfo) {
+    if (backPreviewRef.current) URL.revokeObjectURL(backPreviewRef.current);
+    backPreviewRef.current = info.previewUrl;
+    setBackImage(info);
+  }
+
+  function handleClearBackImage() {
+    if (backPreviewRef.current) URL.revokeObjectURL(backPreviewRef.current);
+    backPreviewRef.current = null;
+    setBackImage(null);
+  }
 
   function handleImageValidated(info: ValidatedImageInfo) {
     setReviewedForeground(null);
@@ -336,6 +354,9 @@ export function CreateWorkspace() {
           mode,
           quality: activeQuality || undefined,
           better_shape: Boolean(health?.better_shape) && mode === "auto" && betterShape,
+          backImage: (mode === "round" || mode === "box") ? backImage?.file : undefined,
+          depthRatio: mode === "box" ? depthRatio : undefined,
+          delight,
         },
         signal
       );
@@ -394,6 +415,7 @@ export function CreateWorkspace() {
 
         {/* Responsive Workspace Grid: Mobile stacked, Tablet 2-col, Desktop dominant viewport + right panel */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_300px] lg:grid-cols-[minmax(0,1fr)_328px] xl:grid-cols-[minmax(0,1fr)_348px]">
+          <div ref={viewportStageRef} className="contents">
           <ModelViewport
             stage={stage}
             model={activeModel}
@@ -415,6 +437,7 @@ export function CreateWorkspace() {
             onModelChange={setActiveModel}
             onImproveJob={health?.better_shape ? handlePhoneJob : undefined}
           />
+          </div>
 
           <div className="flex flex-col gap-4">
           {fourViewAvailable && photoCount !== "one" ? (
@@ -468,6 +491,13 @@ export function CreateWorkspace() {
             qualityOptions={qualityOptions}
             quality={activeQuality}
             onQualityChange={setQuality}
+            backImage={backImage}
+            onBackImageValidated={handleBackImageValidated}
+            onClearBackImage={handleClearBackImage}
+            depthRatio={depthRatio}
+            onDepthRatioChange={setDepthRatio}
+            delight={delight}
+            onDelightChange={setDelight}
             onAllowExternalProcessingChange={setAllowExternalProcessing}
             maxUploadBytes={health?.max_upload_bytes}
             isGenerating={stage === "processing"}
@@ -507,6 +537,7 @@ export function CreateWorkspace() {
         open={exportDialogOpen}
         onClose={() => setExportDialogOpen(false)}
         model={activeModel}
+        stageElement={viewportStageRef.current}
       />
     </AppShell>
   );

@@ -21,12 +21,14 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
 from .config import Settings
+from .export import ExportFormat, export_glb, export_obj_zip, export_stl
 from .fidelity import PhotoCamera
 from .images import (
     MAX_MASK_BYTES,
     SOURCE_EDGE,
     SOURCE_NAME,
     apply_reviewed_mask,
+    clear_enclosed_holes,
     foreground_preview,
     prepare_image,
 )
@@ -35,9 +37,19 @@ from .mesh import document, load_mesh
 from .middleware import UploadBodyLimit
 from .multiview import DETAIL_VIEWS, VIEWS
 from .placement import Placement, dimensions, matrix, move_camera, write_placed
-from .providers import COMMUNITY, HUNYUAN, SF3D_SCRIPT, Provider, sf3d_env
+from .providers import (
+    BACK_IMAGE_NAME,
+    COMMUNITY,
+    DELIGHT_MARKER,
+    DEPTH_RATIO_FILE,
+    HUNYUAN,
+    SF3D_SCRIPT,
+    Provider,
+    sf3d_env,
+)
 from .scan import MAX_PHOTOS, MIN_PHOTOS, SCAN_EDGE
 from .schemas import (
+    AnnotationsUpdate,
     Capability,
     CaptureInfo,
     CaptureJob,
@@ -53,6 +65,7 @@ from .schemas import (
     JobCreated,
     Model,
     ModelList,
+    ModelUpdate,
     Share,
     SharedAsset,
     ShareLink,
@@ -215,9 +228,14 @@ def create_app(
         CORSMiddleware,
         allow_origins=[allowed_origin],
         allow_credentials=True,
-        allow_methods=["GET", "HEAD", "POST", "PUT", "DELETE"],
+        allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type", "Range"],
-        expose_headers=["Content-Disposition", "Content-Range"],
+        expose_headers=[
+            "Content-Disposition",
+            "Content-Range",
+            "X-Vision3D-Watertight",
+            "X-Vision3D-Triangles",
+        ],
     )
 
     def error_response(status: int, code: str, message: str) -> JSONResponse:
@@ -274,7 +292,7 @@ def create_app(
         ] = None,
     ) -> str:
         origin = request.headers.get("origin")
-        if request.method in {"POST", "PUT", "DELETE"} and origin and origin != allowed_origin:
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and origin and origin != allowed_origin:
             raise Failure("ORIGIN_FORBIDDEN", "This origin cannot modify Vision3D data.", 403)
         key, cookie = storage(request).owner(session)
         if cookie:
@@ -366,6 +384,7 @@ def create_app(
         request: Request,
         key: Owner,
         image: Annotated[UploadFile, File(description="One JPEG, PNG or WebP image.")],
+        clear_holes: Annotated[bool, Form(description="Clear enclosed interior background holes.")] = False,
     ) -> ForegroundPreview:
         """Return the full-frame transparent cutout, grayscale mask and exclusive crop bounds."""
         rate.check(upload_peer(request, settings.trusted_proxy_ips))
@@ -388,6 +407,8 @@ def create_app(
                         ], sf3d_env(home))
                 except TimeoutError as exc:
                     raise Failure("PROVIDER_UNAVAILABLE", "Foreground preview timed out.", 503) from exc
+                if clear_holes:
+                    await run_in_threadpool(clear_enclosed_holes, source, mask)
                 return await run_in_threadpool(foreground_preview, source, mask)
 
     async def start_job(
@@ -401,6 +422,9 @@ def create_app(
         mode: Mode = "auto",
         foreground_mask: UploadFile | None = None,
         better_shape: bool = False,
+        back_image: UploadFile | None = None,
+        depth_ratio: float | None = None,
+        delight: bool = False,
     ) -> str:
         """Validate, strip and queue one upload. Shared by desktop uploads and phone captures."""
         if better_shape and not settings.hunyuan_home:
@@ -431,10 +455,18 @@ def create_app(
             )
         if provider is not None and mode == "auto" and provider != providers[0].id:
             raise Failure("INVALID_REQUEST", "The requested primary provider is unavailable.", 422)
+        if depth_ratio is not None:
+            if mode != "box":
+                raise Failure("INVALID_REQUEST", "Custom depth ratio applies to Box mode only.", 422)
+            if not math.isfinite(depth_ratio) or not 0.05 <= depth_ratio <= 2.0:
+                raise Failure("INVALID_REQUEST", "Box depth ratio must be between 0.05 and 2.0.", 422)
+        if back_image is not None and mode not in ("round", "box"):
+            raise Failure("INVALID_REQUEST", "A back label photo applies to Round or Box mode.", 422)
         queue = jobs(request)
         if len(queue.active) >= settings.queue_limit:
             raise Failure("QUEUE_FULL", "The generation queue is full.", 429)
         raw = await read_photo(image)
+        back_raw = await read_photo(back_image) if back_image is not None else None
         job_id = secrets.token_hex(16)
         store = storage(request)
         folder = store.work / job_id
@@ -442,6 +474,12 @@ def create_app(
         try:
             await run_in_threadpool(prepare_image, raw, folder / "input.png")
             await run_in_threadpool(prepare_image, raw, folder / SOURCE_NAME, SOURCE_EDGE)
+            if back_raw is not None:
+                await run_in_threadpool(prepare_image, back_raw, folder / BACK_IMAGE_NAME)
+            if depth_ratio is not None:
+                (folder / DEPTH_RATIO_FILE).write_text(f"{depth_ratio:.4f}")
+            if delight:
+                (folder / DELIGHT_MARKER).touch()
             if foreground_mask is not None:
                 mask_bytes = await foreground_mask.read(MAX_MASK_BYTES + 1)
                 if len(mask_bytes) > MAX_MASK_BYTES:
@@ -480,10 +518,20 @@ def create_app(
         better_shape: Annotated[
             bool, Form(description="Add the slower Hunyuan3D-2mini hybrid shape step (about 2-3 min).")
         ] = False,
+        back_image: Annotated[
+            UploadFile | None, File(description="Optional back label photo for Round or Box mode.")
+        ] = None,
+        depth_ratio: Annotated[
+            float | None, Form(description="Optional depth-to-width ratio (0.05-2.0) for Box mode.")
+        ] = None,
+        delight: Annotated[
+            bool, Form(description="Suppress localized specular glare on the projected texture.")
+        ] = False,
     ) -> JobCreated:
         job_id = await start_job(
             request, key, image, allow_external_processing, remove_background, provider,
             mode=mode, foreground_mask=foreground_mask, better_shape=better_shape,
+            back_image=back_image, depth_ratio=depth_ratio, delight=delight,
         )
         return JobCreated(job_id=job_id, status="queued")
 
@@ -533,6 +581,7 @@ def create_app(
         views: dict[str, UploadFile | None],
         claim: Callable[[str], None] | None = None,
         original: Model | None = None,
+        delight: bool = False,
     ) -> str:
         """Validate, strip and queue a four-photo job. Shared by the desktop upload and the phone capture."""
         provider = texture_builder if original else viewer
@@ -560,6 +609,8 @@ def create_app(
             for name, upload in given.items():
                 raw = await read_photo(upload)
                 await run_in_threadpool(prepare_image, raw, folder / f"{name}.png")
+            if delight:
+                (folder.parent / DELIGHT_MARKER).touch()
             if len(queue.active) >= settings.queue_limit:
                 raise Failure("QUEUE_FULL", "The generation queue is full.", 429)
             if claim:
@@ -582,10 +633,11 @@ def create_app(
         right: Annotated[UploadFile | None, File(description="A quarter turn to your right.")] = None,
         top: Annotated[UploadFile | None, File(description="Optional view from above, for surface colour.")] = None,
         bottom: Annotated[UploadFile | None, File(description="Optional view from below, for surface colour.")] = None,
+        delight: Annotated[bool, Form(description="Suppress specular glare across views.")] = False,
     ) -> JobCreated:
         """Shape from front plus another side. Optional top and bottom photos add surface colour."""
         views = {"front": front, "left": left, "back": back, "right": right, "top": top, "bottom": bottom}
-        return JobCreated(job_id=await queue_views(request, key, views), status="queued")
+        return JobCreated(job_id=await queue_views(request, key, views, delight=delight), status="queued")
 
     @api.post(
         "/v1/models/{model_id}/texture/views", status_code=202, tags=["Jobs"],
@@ -601,13 +653,16 @@ def create_app(
         right: Annotated[UploadFile | None, File(description="A quarter turn to your right.")] = None,
         top: Annotated[UploadFile | None, File(description="Optional photo from above.")] = None,
         bottom: Annotated[UploadFile | None, File(description="Optional photo from below.")] = None,
+        delight: Annotated[bool, Form(description="Suppress specular glare across views.")] = False,
     ) -> JobCreated:
         """Bake replacement photos onto a saved multiview mesh and create a private comparison draft."""
         original = require_model(request, model_id, key)
         if original.multiview is None:
             raise Failure("INVALID_REQUEST", "Texture rebuilding needs a model made from multiple side photos.", 422)
         views = {"front": front, "left": left, "back": back, "right": right, "top": top, "bottom": bottom}
-        return JobCreated(job_id=await queue_views(request, key, views, original=original), status="queued")
+        return JobCreated(
+            job_id=await queue_views(request, key, views, original=original, delight=delight), status="queued"
+        )
 
     @api.post(
         "/v1/models/{model_id}/better-shape",
@@ -723,6 +778,13 @@ def create_app(
         ] = False,
         remove_background: Annotated[bool, Form(description="Run provider background removal.")] = True,
         mode: Annotated[Mode, Form(description="auto: AI; round: bottle/can/jar; box: packaging/book (photo wrap).")] = "auto",
+        back_image: Annotated[
+            UploadFile | None, File(description="Optional back label photo for Round or Box mode.")
+        ] = None,
+        depth_ratio: Annotated[
+            float | None, Form(description="Optional depth-to-width ratio (0.05-2.0) for Box mode.")
+        ] = None,
+        delight: Annotated[bool, Form(description="Suppress specular glare.")] = False,
     ) -> CaptureInfo:
         """Public: the phone sends one photo; the job belongs to the desktop session that made the link."""
         response.headers["Cache-Control"] = "no-store"
@@ -745,6 +807,9 @@ def create_app(
             remove_background,
             claim=claim,
             mode=mode,
+            back_image=back_image,
+            depth_ratio=depth_ratio,
+            delight=delight,
         )
         return CaptureInfo(expires_at=utc(record["expires"]), received=True)
 
@@ -816,6 +881,77 @@ def create_app(
     async def model(request: Request, model_id: str, key: Owner) -> Model:
         return require_model(request, model_id, key)
 
+    @api.patch("/v1/models/{model_id}", tags=["Models"], responses=api_errors(403, 404, 422))
+    async def update_model(request: Request, model_id: str, body: ModelUpdate, key: Owner) -> Model:
+        if body.name is None and body.tags is None:
+            raise Failure("INVALID_REQUEST", "Provide a model name or tags to update.", 422)
+        if updated := storage(request).update_model(model_id, key, name=body.name, tags=body.tags):
+            return updated
+        raise Failure("NOT_FOUND", "Model not found.", 404)
+
+    @api.put("/v1/models/{model_id}/annotations", tags=["Models"], responses=api_errors(403, 404, 422))
+    async def update_annotations(
+        request: Request, model_id: str, body: AnnotationsUpdate, key: Owner
+    ) -> Model:
+        if updated := storage(request).save_annotations(model_id, key, body.annotations):
+            return updated
+        raise Failure("NOT_FOUND", "Model not found.", 404)
+
+    @api.get("/v1/models/{model_id}/export", tags=["Models"], responses=api_errors(404, 422))
+    async def export_model(
+        request: Request,
+        model_id: str,
+        key: Owner,
+        format: ExportFormat = "glb",
+        triangles: Annotated[int | None, Query(ge=500, le=100_000)] = None,
+    ) -> Response:
+        owned = require_model(request, model_id, key)
+        path = storage(request).served_path(model_id)
+        if not path.is_file():
+            raise Failure("NOT_FOUND", "Model asset not found.", 404)
+        safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in owned.name.lower()).strip("-")
+        stem = safe or f"vision3d-{model_id[:8]}"
+        suffix = f"-{triangles // 1000}k" if triangles else ""
+        headers = {"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"}
+        if format == "stl":
+            payload, watertight, tri_count = await run_in_threadpool(
+                export_stl,
+                path,
+                measured=owned.measured_dimensions_m is not None,
+                target_triangles=triangles,
+            )
+            return Response(
+                content=payload,
+                media_type="model/stl",
+                headers={
+                    **headers,
+                    "Content-Disposition": f'attachment; filename="{stem}{suffix}.stl"',
+                    "X-Vision3D-Watertight": "true" if watertight else "false",
+                    "X-Vision3D-Triangles": str(tri_count),
+                },
+            )
+        if format == "obj":
+            payload, tri_count = await run_in_threadpool(export_obj_zip, path, f"{stem}{suffix}", triangles)
+            return Response(
+                content=payload,
+                media_type="application/zip",
+                headers={
+                    **headers,
+                    "Content-Disposition": f'attachment; filename="{stem}{suffix}-obj.zip"',
+                    "X-Vision3D-Triangles": str(tri_count),
+                },
+            )
+        payload, tri_count = await run_in_threadpool(export_glb, path, triangles)
+        return Response(
+            content=payload,
+            media_type=GLB,
+            headers={
+                **headers,
+                "Content-Disposition": f'attachment; filename="{stem}{suffix}.glb"',
+                "X-Vision3D-Triangles": str(tri_count),
+            },
+        )
+
     def glb_response(request: Request, model_id: str, attachment: bool = False) -> FileResponse:
         path = storage(request).served_path(model_id)
         if not path.is_file():
@@ -885,7 +1021,7 @@ def create_app(
         source = store.path(model_id)
         vertices = load_mesh(source).vertices
         transform = matrix(placement, vertices)
-        write_placed(source, store.placed_path(model_id), transform)
+        write_placed(source, store.placed_path(model_id), transform, placement.material)
         return {
             "placement": placement.model_dump(),
             "measured_dimensions_m": dimensions(placement, vertices) if placement.measurements else None,
@@ -967,6 +1103,7 @@ def create_app(
             measured_dimensions_m=model.measured_dimensions_m,
             measured_axes=model.measured_axes,
             unit=model.placement.unit,
+            annotations=model.annotations,
         )
 
     @api.get("/v1/share/{token}", tags=["Shares"], responses=api_errors(404, 410))

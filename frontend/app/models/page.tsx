@@ -4,16 +4,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Box,
+  Columns2,
   Download,
   ExternalLink,
+  Pencil,
   Plus,
   RefreshCw,
+  Search,
   Smartphone,
+  Tag,
   Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/sidebar/AppShell";
 import { QrArDialog } from "@/components/ar-dialog/QrArDialog";
 import { ExportDialog } from "@/components/export-dialog/ExportDialog";
+import { ModelMetaDialog } from "@/components/viewer/ModelMetaDialog";
+import { ModelCompareDialog } from "@/components/viewer/ModelCompareDialog";
 import {
   AlertBanner,
   Badge,
@@ -53,6 +59,11 @@ export default function ModelsPage() {
 
   const [arModel, setArModel] = useState<ModelAsset | null>(null);
   const [exportModel, setExportModel] = useState<ModelAsset | null>(null);
+  const [metaModel, setMetaModel] = useState<ModelAsset | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ModelAsset | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -139,6 +150,32 @@ export default function ModelsPage() {
     }
   };
 
+  const allTags = Array.from(new Set(models.flatMap((m) => m.tags ?? []))).sort();
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredModels = models.filter((item) => {
+    if (selectedTag && !(item.tags ?? []).includes(selectedTag)) return false;
+    if (!normalizedQuery) return true;
+    const hay = [item.name, item.provider ?? "", ...(item.tags ?? [])].join(" ").toLowerCase();
+    return hay.includes(normalizedQuery);
+  });
+
+  const toggleCompare = (id: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(id)) return prev.filter((item) => item !== id);
+      if (prev.length >= 2) return [prev[1]!, id];
+      return [...prev, id];
+    });
+  };
+
+  const comparePair: [ModelAsset, ModelAsset] | null =
+    compareIds.length === 2
+      ? (() => {
+          const first = models.find((m) => m.id === compareIds[0]);
+          const second = models.find((m) => m.id === compareIds[1]);
+          return first && second ? [first, second] : null;
+        })()
+      : null;
+
   return (
     <AppShell backendOnline={backendOnline}>
       <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-4 py-5 sm:px-6 lg:px-7 lg:py-6">
@@ -152,7 +189,27 @@ export default function ModelsPage() {
               retained temporarily and can be deleted at any time.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {compareIds.length > 0 ? (
+              <>
+                <Button
+                  variant="primary"
+                  size="md"
+                  disabled={!comparePair}
+                  onClick={() => setCompareOpen(true)}
+                >
+                  <Columns2 className="h-3.5 w-3.5" />
+                  Compare Selected ({compareIds.length}/2)
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="md"
+                  onClick={() => setCompareIds([])}
+                >
+                  Clear
+                </Button>
+              </>
+            ) : null}
             <Button
               variant="secondary"
               size="md"
@@ -170,6 +227,55 @@ export default function ModelsPage() {
             </Link>
           </div>
         </header>
+
+        {!loading && !error && models.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-border-subtle bg-panel/80 px-4 py-3">
+            <label className="relative flex min-w-[220px] flex-1 items-center">
+              <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-ink-muted" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search models by name, tag, or engine…"
+                aria-label="Search models"
+                className="min-h-[38px] w-full rounded-[10px] border border-border-subtle bg-obsidian pl-9 pr-3 text-xs text-ink-primary placeholder:text-ink-muted focus:border-copper focus:outline-none"
+              />
+            </label>
+
+            {allTags.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by tag">
+                <button
+                  type="button"
+                  aria-pressed={selectedTag === null}
+                  onClick={() => setSelectedTag(null)}
+                  className={`min-h-[32px] rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    selectedTag === null
+                      ? "border-copper/60 bg-copper/15 text-copper"
+                      : "border-border-subtle bg-obsidian text-ink-secondary hover:text-ink-primary"
+                  }`}
+                >
+                  All ({models.length})
+                </button>
+                {allTags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    aria-pressed={selectedTag === tag}
+                    onClick={() => setSelectedTag((prev) => (prev === tag ? null : tag))}
+                    className={`inline-flex min-h-[32px] items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      selectedTag === tag
+                        ? "border-copper/60 bg-copper/15 text-copper"
+                        : "border-border-subtle bg-obsidian text-ink-secondary hover:text-ink-primary"
+                    }`}
+                  >
+                    <Tag className="h-3 w-3" />
+                    <span>{tag}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {/* Session Models Section */}
         <section aria-label="Generated models">
@@ -214,14 +320,35 @@ export default function ModelsPage() {
                 Create Your First Model
               </Link>
             </div>
+          ) : filteredModels.length === 0 ? (
+            <div className="rounded-[16px] border border-border-subtle bg-panel p-8 text-center">
+              <p className="text-sm font-medium text-ink-primary">No matching models</p>
+              <p className="mt-1 text-xs text-ink-secondary">
+                Clear the search text or selected tag filter to show all {models.length} session models.
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="mt-4"
+                onClick={() => {
+                  setSearchQuery("");
+                  setSelectedTag(null);
+                }}
+              >
+                Reset Filters
+              </Button>
+            </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {models.map((item) => {
+              {filteredModels.map((item) => {
                 const appearanceLabel = formatAppearanceLabel(item.appearance);
+                const selectedForCompare = compareIds.includes(item.id);
                 return (
                   <article
                     key={item.id}
-                    className="flex flex-col justify-between rounded-[16px] border border-border-subtle bg-panel p-4 sm:p-5"
+                    className={`flex flex-col justify-between rounded-[16px] border bg-panel p-4 sm:p-5 ${
+                      selectedForCompare ? "border-copper/70" : "border-border-subtle"
+                    }`}
                   >
                     <div>
                       <div className="flex h-36 items-center justify-center overflow-hidden rounded-[12px] border border-border-subtle bg-obsidian/65">
@@ -251,9 +378,22 @@ export default function ModelsPage() {
                           ? ` · ${item.triangles.toLocaleString()} tris`
                           : ""}
                       </p>
+                      {(item.tags ?? []).length > 0 ? (
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {(item.tags ?? []).map((tag) => (
+                            <span
+                              key={tag}
+                              className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-obsidian/80 px-2 py-0.5 text-[10px] text-ink-secondary"
+                            >
+                              <Tag className="h-2.5 w-2.5 text-copper" />
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
 
-                    <div className="mt-4 flex flex-wrap items-center gap-2 pt-3 border-t border-border-subtle/70">
+                    <div className="mt-4 flex flex-wrap items-center gap-1.5 pt-3 border-t border-border-subtle/70">
                       <Link
                         href={`/models/${encodeURIComponent(item.id)}`}
                         className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-[10px] border border-border-subtle bg-raised px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:border-copper/50"
@@ -269,6 +409,31 @@ export default function ModelsPage() {
                       >
                         <Smartphone className="h-3.5 w-3.5 text-ink-secondary" />
                         AR
+                      </Button>
+                      <Button
+                        variant="icon"
+                        size="sm"
+                        aria-pressed={selectedForCompare}
+                        onClick={() => toggleCompare(item.id)}
+                        aria-label={`Compare ${item.name}`}
+                        title="Select for side-by-side comparison"
+                        className={
+                          selectedForCompare
+                            ? "border-copper/60 bg-copper/15 text-copper"
+                            : "border-border-subtle bg-raised hover:border-copper/50 hover:text-ink-primary"
+                        }
+                      >
+                        <Columns2 className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="icon"
+                        size="sm"
+                        onClick={() => setMetaModel(item)}
+                        aria-label={`Rename or tag ${item.name}`}
+                        title="Rename & tag"
+                        className="border-border-subtle bg-raised hover:border-copper/50 hover:text-ink-primary"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
                       </Button>
                       <Button
                         variant="icon"
@@ -466,6 +631,19 @@ export default function ModelsPage() {
         open={Boolean(exportModel)}
         onClose={() => setExportModel(null)}
         model={exportModel}
+      />
+      <ModelMetaDialog
+        open={Boolean(metaModel)}
+        model={metaModel}
+        onClose={() => setMetaModel(null)}
+        onSaved={(updated) =>
+          setModels((prev) => prev.map((m) => (m.id === updated.id ? updated : m)))
+        }
+      />
+      <ModelCompareDialog
+        open={compareOpen}
+        pair={comparePair}
+        onClose={() => setCompareOpen(false)}
       />
     </AppShell>
   );

@@ -8,6 +8,7 @@ import {
   type PointerEvent,
 } from "react";
 import { AlertBanner, Button, Dialog, Spinner } from "@/components/ui";
+import { findEnclosedBackgroundHolePixels } from "@/lib/holeCleanup";
 import {
   previewForeground,
   type ForegroundPreview,
@@ -344,8 +345,36 @@ export function ForegroundDialog({
               size="lg"
               variant="ghost"
               onClick={() => {
+                const holes = findEnclosedBackgroundHolePixels(images.photo, images.mask);
+                if (!holes.some((v) => v === 1)) {
+                  setError("No enclosed background holes were detected inside the silhouette.");
+                  return;
+                }
+                setError("");
+                const editData = images.edits.getImageData(0, 0, preview.width, preview.height);
+                for (let i = 0; i < holes.length; i++) {
+                  if (holes[i]) {
+                    const p = 4 * i;
+                    editData.data[p] = 0;
+                    editData.data[p + 1] = 0;
+                    editData.data[p + 2] = 0;
+                    editData.data[p + 3] = 255;
+                  }
+                }
+                images.edits.putImageData(editData, 0, 0);
+                setRevision((value) => value + 1);
+              }}
+            >
+              Clear enclosed holes
+            </Button>
+
+            <Button
+              size="lg"
+              variant="ghost"
+              onClick={() => {
                 images.edits.clearRect(0, 0, preview.width, preview.height);
                 setMinimum(0);
+                setError("");
                 setRevision((value) => value + 1);
               }}
             >

@@ -15,6 +15,7 @@ import trimesh
 from PIL import Image
 
 from .config import Settings
+from .delight import delight_pil
 from .fidelity import SF3D_CAMERA, compare
 from .hybrid import build as build_hybrid
 from .images import SOURCE_NAME
@@ -23,6 +24,7 @@ from .multiview import load_photos, texture_from_views
 from .placement import move_camera, write_placed
 from .pose import FLAT_LIMIT, canonical_pose, flatness
 from .providers import (
+    DELIGHT_MARKER,
     HUNYUAN_SCRIPT,
     LOCAL_MESH_RESOLUTION,
     LOCAL_SCRIPTS,
@@ -336,6 +338,8 @@ def project_photo(
         if base is None or getattr(textured.visual, "uv", None) is None:
             return None
         hires = framed_source(source, frame, cutout.width) or cutout.convert("RGB")
+        if (source.parent / DELIGHT_MARKER).is_file():
+            hires = delight_pil(hires)
         atlas, report = refine(textured, base, cutout, hires, SF3D_CAMERA)
         replace_base_colour(model, atlas)
         return report
@@ -484,7 +488,8 @@ async def retexture_runner(
 
 def texture_views(folder: Path, views: Path, limit: int) -> MeshInfo:
     shape = trimesh.load_scene(folder / "shape.glb", file_type="glb", process=False).to_mesh()
-    built = texture_from_views(shape, load_photos(views))
+    delight = (folder.parent / DELIGHT_MARKER).is_file()
+    built = texture_from_views(shape, load_photos(views, delight=delight))
     if built is None:
         raise Failure(
             "INVALID_MODEL",

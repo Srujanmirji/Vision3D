@@ -146,7 +146,26 @@ export interface ModelAsset {
     observed_fraction: number;
     views: { view: ViewName; outline_iou: number; azimuth_offset_deg?: number | null; used_for_texture?: boolean | null }[];
   } | null;
+  tags?: string[];
+  annotations?: Annotation[];
 }
+
+export interface Annotation {
+  id: string;
+  position: Vec3;
+  normal: Vec3;
+  label: string;
+}
+
+export type MaterialPreset =
+  | "default"
+  | "matte"
+  | "plastic"
+  | "metal"
+  | "ceramic"
+  | "frosted_glass";
+
+export type ExportFormat = "glb" | "obj" | "stl";
 
 export interface TextureMatch {
   observed_fraction: number;
@@ -190,6 +209,8 @@ export interface Placement {
   stretch: boolean;
   /** Only how sizes are displayed, here and on shared links. */
   unit: SizeUnit;
+  /** Optional PBR surface material preset baked into the placed GLB. */
+  material?: MaterialPreset;
 }
 
 export interface ModelListResponse {
@@ -231,6 +252,7 @@ export interface SharedAssetResponse {
   measured_dimensions_m?: [number, number, number] | null;
   measured_axes?: MeasuredAxis[];
   unit?: SizeUnit;
+  annotations?: Annotation[];
 }
 
 /** auto: AI reconstruction. round: bottle/can/jar built from the silhouette with the photo wrapped on. */
@@ -245,6 +267,12 @@ export interface CreateJobOptions {
   mode?: GenerationMode;
   quality?: string;
   reviewedForeground?: ReviewedForeground;
+  /** Optional back label photo for Round or Box mode. */
+  backImage?: File;
+  /** Optional depth-to-width ratio (0.05–2.0) for Box mode. */
+  depthRatio?: number;
+  /** Suppress localized specular glare on projected textures. */
+  delight?: boolean;
 }
 
 export interface ReviewedForeground {
@@ -446,10 +474,15 @@ export async function checkHealth(signal?: AbortSignal): Promise<HealthResponse>
   return requestJson<HealthResponse>("/health", { method: "GET", signal }, 8000);
 }
 
-export async function previewForeground(file: File, signal: AbortSignal): Promise<ForegroundPreview> {
+export async function previewForeground(
+  file: File,
+  signal: AbortSignal,
+  clearHoles = false,
+): Promise<ForegroundPreview> {
   const upload = await shrinkForUpload(file);
   const body = new FormData();
   body.append("image", upload);
+  if (clearHoles) body.append("clear_holes", "true");
   const preview = await requestJson<Omit<ForegroundPreview, "upload">>("/v1/preprocessing/foreground", {
     method: "POST",
     body,
@@ -467,6 +500,15 @@ export async function createJob(
   formData.append("image", options.reviewedForeground?.upload ?? await shrinkForUpload(file));
   if (options.reviewedForeground) {
     formData.append("foreground_mask", options.reviewedForeground.mask, "foreground.png");
+  }
+  if (options.backImage && (options.mode === "round" || options.mode === "box")) {
+    formData.append("back_image", await shrinkForUpload(options.backImage));
+  }
+  if (typeof options.depthRatio === "number" && options.mode === "box") {
+    formData.append("depth_ratio", String(options.depthRatio));
+  }
+  if (options.delight) {
+    formData.append("delight", "true");
   }
   formData.append(
     "allow_external_processing",
@@ -508,20 +550,35 @@ export function hasShapePhotos(views: FourViews): boolean {
 }
 
 /** Front plus at least one side for shape, with optional top and bottom texture photos. */
-export async function createViewsJob(views: FourViews, signal?: AbortSignal): Promise<JobCreatedResponse> {
-  return sendViews("/v1/views", views, signal);
+export async function createViewsJob(
+  views: FourViews,
+  signal?: AbortSignal,
+  delight = false,
+): Promise<JobCreatedResponse> {
+  return sendViews("/v1/views", views, signal, delight);
 }
 
-async function sendViews(path: string, views: FourViews, signal?: AbortSignal): Promise<JobCreatedResponse> {
+async function sendViews(
+  path: string,
+  views: FourViews,
+  signal?: AbortSignal,
+  delight = false,
+): Promise<JobCreatedResponse> {
   const formData = new FormData();
   for (const [view, file] of Object.entries(views)) {
     if (file) formData.append(view, await shrinkForUpload(file, VIEW_UPLOAD_MAX_EDGE));
   }
+  if (delight) formData.append("delight", "true");
   return requestJson<JobCreatedResponse>(path, { method: "POST", body: formData, signal }, SCAN_UPLOAD_TIMEOUT_MS);
 }
 
-export function rebuildTexture(modelId: string, views: FourViews, signal?: AbortSignal): Promise<JobCreatedResponse> {
-  return sendViews(`/v1/models/${encodeURIComponent(modelId)}/texture/views`, views, signal);
+export function rebuildTexture(
+  modelId: string,
+  views: FourViews,
+  signal?: AbortSignal,
+  delight = false,
+): Promise<JobCreatedResponse> {
+  return sendViews(`/v1/models/${encodeURIComponent(modelId)}/texture/views`, views, signal, delight);
 }
 
 function textureDraftPath(jobId: string): string {
@@ -593,6 +650,65 @@ export async function savePlacement(
     signal,
   });
   return proxyPrivateAsset(model);
+}
+
+export async function updateModelMeta(
+  modelId: string,
+  patch: { name?: string; tags?: string[] },
+  signal?: AbortSignal,
+): Promise<ModelAsset> {
+  const model = await requestJson<ModelAsset>(`/v1/models/${encodeURIComponent(modelId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+    signal,
+  });
+  return proxyPrivateAsset(model);
+}
+
+export async function saveModelAnnotations(
+  modelId: string,
+  annotations: Annotation[],
+  signal?: AbortSignal,
+): Promise<ModelAsset> {
+  const model = await requestJson<ModelAsset>(`/v1/models/${encodeURIComponent(modelId)}/annotations`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ annotations }),
+    signal,
+  });
+  return proxyPrivateAsset(model);
+}
+
+export interface ExportAssetResult {
+  blob: Blob;
+  watertight?: boolean;
+  triangles?: number;
+}
+
+export async function exportModelFormat(
+  model: ModelAsset,
+  format: ExportFormat,
+  triangles?: number,
+  signal?: AbortSignal,
+): Promise<ExportAssetResult> {
+  const params = new URLSearchParams({ format });
+  if (triangles) params.set("triangles", String(triangles));
+  return request(
+    `/v1/models/${encodeURIComponent(model.id)}/export?${params.toString()}`,
+    { method: "GET", signal },
+    async (response) => {
+      const wtHeader = response.headers.get("X-Vision3D-Watertight");
+      const triHeader = response.headers.get("X-Vision3D-Triangles");
+      const blob = await response.blob();
+      return {
+        blob,
+        watertight: wtHeader === null ? undefined : wtHeader === "true",
+        triangles: triHeader ? Number(triHeader) : undefined,
+      };
+    },
+    UPLOAD_TIMEOUT_MS,
+  );
 }
 
 /** The framed cutout the model was generated from, as an object URL the caller must revoke. */

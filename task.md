@@ -1,6 +1,26 @@
 # Implementation checklist
 Mark tasks complete only after verification.
 
+## Studio, Reconstruction & Post-Processing Expansion (Groups 1, 2 & 3) — 2 December 2026
+
+### Group 1: Studio Exports, Sharing & Library Organization
+- [x] Add backend & browser export for OBJ + MTL + texture `.zip` and repaired watertight binary `.stl` (scaled to `mm` when real dimensions are measured).
+- [x] Add 360° turntable `.webm` video recording and transparent HD `.png` poster snapshot export.
+- [x] Add embeddable `<iframe />` 3D viewer route (`/embed/[token]` + `/embed/sample`) with scoped framing headers and Copy Embed Code action.
+- [x] Add model rename, tags, search/tag filtering, and side-by-side 3D model comparison in `My Models`.
+
+### Group 2: Smarter Reconstruction & Capture Modes
+- [x] Extend `Round` (`lathe.py`) and `Box` (`box.py`) modes with optional `back_image` photo wrapping and configurable `depth_ratio` (`Box` mode).
+- [x] Add client-side walk-around Video-to-3D sharp keyframe extractor (Laplacian sharpness + angular sector selection) feeding Four-Photo Multiview and Scan modes.
+- [x] Add specular highlight / glare suppression (`delight.py`) for single-photo, Round/Box, and multiview textures.
+- [x] Add opt-in enclosed interior background hole clearing (`Clear enclosed holes`) in foreground mask review (`ForegroundDialog.tsx` + `images.py`).
+
+### Group 3: PBR Materials, Mesh Decimation & 3D Callouts
+- [x] Add PBR material presets (`default`, `matte`, `plastic`, `metal`, `ceramic`, `frosted_glass`) persisted into `{id}.placed.glb` for viewer, USDZ, and AR.
+- [x] Add interactive UV-preserving mesh decimation / LOD export (`5k`, `15k`, `50k`, `Original` triangles) for fast web & mobile AR delivery.
+- [x] Add 3D point-to-point surface ruler (`positionAndNormalFromPoint`) and persistent 3D annotation hotspot pins shared on `/ar/[token]` and `/embed/[token]`.
+- [x] Pass Ruff and strict mypy across backend app and tests (42 files), ESLint, strict TypeScript, 21 Vitest suites (113 tests), and the Next.js production build. The full backend rerun passed 111 tests with 4 skipped. The Mac supervisor test passed both in isolation and as part of that rerun after an earlier startup timeout.
+
 ## Rebuild texture — 30 November 2026
 
 - [x] Rebake photos on an owned multiview mesh without running shape inference. Verify the triangle coordinates and winding before publishing the private draft.

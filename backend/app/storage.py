@@ -12,7 +12,7 @@ from typing import Any
 
 from .config import Settings
 from .fidelity import PhotoCamera
-from .schemas import Job, MeshInfo, Model
+from .schemas import Annotation, Job, MeshInfo, Model
 
 CAPTURE_TTL = 600  # seconds a phone-capture QR stays usable
 CAPTURE_GRACE = 600  # keep used rows a little longer so the desktop can still read the job ID
@@ -65,6 +65,11 @@ class Storage:
             );
             CREATE TABLE IF NOT EXISTS captures (
                 hash TEXT PRIMARY KEY, owner TEXT NOT NULL, expires REAL NOT NULL, job_id TEXT
+            );
+            CREATE TABLE IF NOT EXISTS model_meta (
+                model_id TEXT PRIMARY KEY REFERENCES models(id) ON DELETE CASCADE,
+                tags TEXT NOT NULL DEFAULT '[]',
+                annotations TEXT NOT NULL DEFAULT '[]'
             );
             CREATE INDEX IF NOT EXISTS jobs_owner_created ON jobs(owner, created);
             CREATE INDEX IF NOT EXISTS models_owner_created ON models(owner, created);
@@ -324,6 +329,13 @@ class Storage:
             }
             if placed["photo_camera"]:
                 info["photo_camera"] = PhotoCamera.model_validate(placed["photo_camera"])
+        meta = self.db.execute(
+            "SELECT tags, annotations FROM model_meta WHERE model_id=?", (row["id"],)
+        ).fetchone()
+        tags: list[str] = json.loads(meta["tags"]) if meta else []
+        annotations: list[Annotation] = (
+            [Annotation.model_validate(item) for item in json.loads(meta["annotations"])] if meta else []
+        )
         has_photo = self.photo_path(row["id"]).is_file()
         return Model(
             **info,
@@ -334,7 +346,39 @@ class Storage:
             provider=row["provider"],
             created_at=utc(row["created"]),
             glb_url=f"{self.config.base}/v1/models/{row['id']}/glb",
+            tags=tags,
+            annotations=annotations,
         )
+
+    def update_model(
+        self, key: str, owner: str, *, name: str | None = None, tags: list[str] | None = None
+    ) -> Model | None:
+        row = self.db.execute("SELECT 1 FROM models WHERE id=? AND owner=?", (key, owner)).fetchone()
+        if not row:
+            return None
+        with self.db:
+            if name is not None:
+                self.db.execute("UPDATE models SET name=? WHERE id=? AND owner=?", (name, key, owner))
+            if tags is not None:
+                self.db.execute(
+                    "INSERT INTO model_meta(model_id, tags) VALUES(?, ?) "
+                    "ON CONFLICT(model_id) DO UPDATE SET tags=excluded.tags",
+                    (key, json.dumps(tags)),
+                )
+        return self.model(key, owner)
+
+    def save_annotations(self, key: str, owner: str, annotations: list[Annotation]) -> Model | None:
+        row = self.db.execute("SELECT 1 FROM models WHERE id=? AND owner=?", (key, owner)).fetchone()
+        if not row:
+            return None
+        payload = json.dumps([item.model_dump() for item in annotations])
+        with self.db:
+            self.db.execute(
+                "INSERT INTO model_meta(model_id, annotations) VALUES(?, ?) "
+                "ON CONFLICT(model_id) DO UPDATE SET annotations=excluded.annotations",
+                (key, payload),
+            )
+        return self.model(key, owner)
 
     def model(self, key: str, owner: str) -> Model | None:
         row = self.db.execute("SELECT * FROM models WHERE id=? AND owner=?", (key, owner)).fetchone()

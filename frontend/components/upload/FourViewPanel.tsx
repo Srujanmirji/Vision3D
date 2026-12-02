@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Camera, ScanLine, Smartphone } from "lucide-react";
-import { AlertBanner, Button, Dialog } from "@/components/ui";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { Camera, Film, ScanLine, Smartphone } from "lucide-react";
+import { AlertBanner, Button, CopperSwitch, Dialog } from "@/components/ui";
 import { createViewsJob, formatUserError, hasShapePhotos, previewForeground, type FourViews, type ViewName } from "@/lib/api";
 import { askToNotify } from "@/lib/notify";
+import { extractWalkaroundKeyframes } from "@/lib/videoFrames";
 import { FourViewPicker, VIEW_SLOTS } from "./FourViewPicker";
 import { PhoneCaptureDialog } from "./PhoneCaptureDialog";
 
@@ -75,7 +76,11 @@ function CutoutPreview({ views, onClose }: { views: FourViews; onClose: () => vo
 }
 
 export function FourViewPanel({ disabled = false, foregroundPreview = false, detailViews = false, initialViews = {}, onJob }: FourViewPanelProps) {
+  const videoInputRef = useRef<HTMLInputElement>(null);
   const [views, setViews] = useState<FourViews>(initialViews);
+  const [delight, setDelight] = useState(false);
+  const [extractingVideo, setExtractingVideo] = useState(false);
+  const [videoNotice, setVideoNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -83,12 +88,36 @@ export function FourViewPanel({ disabled = false, foregroundPreview = false, det
   const count = Object.keys(views).length;
   const ready = hasShapePhotos(views);
 
+  async function handleVideoExtract(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setExtractingVideo(true);
+    setError(null);
+    setVideoNotice(null);
+    try {
+      const { files, sharpnessScores } = await extractWalkaroundKeyframes(file, 4);
+      const order: readonly ViewName[] = ["front", "right", "back", "left"];
+      const extracted: FourViews = {};
+      order.forEach((slot, idx) => {
+        if (files[idx]) extracted[slot] = files[idx];
+      });
+      setViews((prev) => ({ ...prev, ...extracted }));
+      const minSharp = sharpnessScores.length ? Math.min(...sharpnessScores) : 0;
+      setVideoNotice(`Extracted 4 sharp quarter-turn keyframes (min sharpness ${minSharp}). Review slots below.`);
+    } catch (failure) {
+      setError(formatUserError(failure).message);
+    } finally {
+      setExtractingVideo(false);
+    }
+  }
+
   async function submit() {
     askToNotify();
     setBusy(true);
     setError(null);
     try {
-      const job = await createViewsJob(views);
+      const job = delight ? await createViewsJob(views, undefined, true) : await createViewsJob(views);
       onJob(job.job_id);
       setViews({});
     } catch (failure) {
@@ -116,10 +145,47 @@ export function FourViewPanel({ disabled = false, foregroundPreview = false, det
       {count > 0 && !ready ? (
         <p className="text-xs text-red-300">Add the front photo and at least one more side.</p>
       ) : null}
+      <div className="rounded-[10px] border border-border-subtle bg-obsidian/55 px-3.5 py-2.5">
+        <CopperSwitch
+          id="four-view-delight"
+          label="Suppress specular glare"
+          labelClassName="text-xs font-medium text-ink-primary"
+          checked={delight}
+          disabled={disabled || busy}
+          onCheckedChange={setDelight}
+        />
+        <p className="mt-1 text-[11px] text-ink-secondary">
+          Reduces shiny highlights on glossy bottles, cans, and lacquered packaging.
+        </p>
+      </div>
+      {videoNotice ? (
+        <p role="status" className="text-xs text-emerald-300">
+          {videoNotice}
+        </p>
+      ) : null}
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+        className="sr-only"
+        aria-label="Extract 4 views from walk-around video"
+        disabled={disabled || busy || extractingVideo}
+        onChange={(e) => void handleVideoExtract(e)}
+      />
       <div className="grid grid-cols-1 gap-2">
-        <Button size="lg" variant="primary" onClick={() => void submit()} disabled={disabled || busy || !ready} loading={busy}>
+        <Button size="lg" variant="primary" onClick={() => void submit()} disabled={disabled || busy || extractingVideo || !ready} loading={busy}>
           <Camera aria-hidden="true" className="size-4" />
           {busy ? "Uploading photos…" : count ? `Build from ${count} photo${count === 1 ? "" : "s"}` : "Build from photos"}
+        </Button>
+        <Button
+          size="lg"
+          variant="secondary"
+          loading={extractingVideo}
+          disabled={disabled || busy || extractingVideo}
+          onClick={() => videoInputRef.current?.click()}
+        >
+          <Film aria-hidden="true" className="size-4 text-copper" />
+          {extractingVideo ? "Scoring video frames…" : "Extract 4 views from video"}
         </Button>
         {foregroundPreview ? (
           <Button size="lg" variant="secondary" onClick={() => setPreviewOpen(true)} disabled={disabled || busy || !count}>

@@ -18,11 +18,19 @@ export interface ModelViewerElement extends HTMLElement {
   toneMapping?: string;
   canActivateAR?: boolean;
   loaded?: boolean;
+  interpolationDecay?: number;
   activateAR?: () => Promise<void>;
   getCameraOrbit?: () => { theta: number; phi: number; radius: number };
   getCameraTarget?: () => { x: number; y: number; z: number };
   getDimensions?: () => { x: number; y: number; z: number };
   getBoundingBoxCenter?: () => { x: number; y: number; z: number };
+  positionAndNormalFromPoint?: (
+    pixelX: number,
+    pixelY: number,
+  ) => {
+    position: { x: number; y: number; z: number };
+    normal: { x: number; y: number; z: number };
+  } | null;
   resetTurntableRotation?: (theta?: number) => void;
   /** Radians the model has been turned by auto-rotate. */
   turntableRotation?: number;

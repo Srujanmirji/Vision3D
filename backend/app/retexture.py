@@ -42,7 +42,7 @@ def rebuild(folder: Path, limit: int) -> None:
     if placement_path.is_file():
         placement = Placement.model_validate(loads(placement_path.read_text())["placement"])
         placed = folder / "model.placed.glb"
-        write_placed(model, placed, matrix(placement, original.vertices))
+        write_placed(model, placed, matrix(placement, original.vertices), placement.material)
         if placed.stat().st_size > limit:
             raise RuntimeError("Placed texture version exceeds byte limit")
     (folder / "info.json").write_text(info.model_dump_json())

@@ -66,6 +66,7 @@ export default function MobileArPage({ params }: ArPageProps) {
   const [autoRotate, setAutoRotate] = useState(false);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>("perspective");
   const [platformRuntime, setPlatformRuntime] = useState("native AR viewer");
+  const [activePinId, setActivePinId] = useState<string | null>(null);
 
   useEffect(() => {
     setAutoRotate(loadViewerPreferences().defaultAutoRotate);
@@ -408,7 +409,30 @@ export default function MobileArPage({ params }: ArPageProps) {
                     interaction-prompt="none"
                     touch-action="pan-y"
                     style={{ width: "100%", height: "100%" }}
-                  />
+                  >
+                    {modelLoaded
+                      ? (asset.annotations ?? []).map((pin, idx) => (
+                          <button
+                            key={pin.id}
+                            type="button"
+                            slot={`hotspot-pin-${pin.id}`}
+                            data-position={pin.position.map((n) => `${n}m`).join(" ")}
+                            data-normal={pin.normal.join(" ")}
+                            onClick={() =>
+                              setActivePinId((prev) => (prev === pin.id ? null : pin.id))
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-full border border-copper bg-obsidian/90 px-2 py-0.5 text-[11px] font-semibold text-copper shadow-sm"
+                          >
+                            <span>{idx + 1}</span>
+                            {activePinId === pin.id ? (
+                              <span className="max-w-[160px] truncate font-normal text-ink-primary">
+                                {pin.label}
+                              </span>
+                            ) : null}
+                          </button>
+                        ))
+                      : null}
+                  </model-viewer>
                 ) : (
                   <div className="flex h-full items-center justify-center gap-2 text-xs text-ink-secondary">
                     <Spinner size="sm" label="Loading interactive 3D viewer" />

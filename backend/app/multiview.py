@@ -19,6 +19,7 @@ from scipy.ndimage import map_coordinates  # type: ignore[import-untyped]
 from scipy.optimize import minimize  # type: ignore[import-untyped]
 from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
+from .delight import delight_pil, glare_confidence
 from .texture import _dilate, _rasterize, _surface_atlas, to_lab, to_linear, to_srgb
 from .texture_blend import TextureSources, exposure_gains, patch_sources
 
@@ -327,6 +328,18 @@ def _texture_sources(
     for index, (photo, scale) in enumerate(zip(fitted, resolutions, strict=True)):
         projected = _photo_projection(photo, mesh, points, normals, full=True)
         score = _source_score(photo.name, projected, normals, float(scale))
+        # Down-weight localized mirror glare so an oblique diffuse view takes priority where available.
+        size = photo.framed.width
+        framed_rgb = np.asarray(photo.framed.convert("RGB"), dtype=np.float32) / 255
+        framed_alpha = np.asarray(photo.framed.getchannel("A")) > 127
+        glare_map = glare_confidence(framed_rgb, framed_alpha)
+        view_cam = OrthoView(photo.params, size)
+        view_cam.scale *= size / FIT_SIZE
+        view_cam.offset = photo.params[4:6] * size / FIT_SIZE
+        seen_xy = view_cam.project(points)[:, :2]
+        gx = np.clip(seen_xy[:, 0].astype(int), 0, size - 1)
+        gy = np.clip(seen_xy[:, 1].astype(int), 0, size - 1)
+        score *= 1.0 - 0.72 * glare_map[gy, gx]
         score[owners == index] *= 1.3
         pixels = projected.pixels
         if index < side_views and not np.allclose(gains[index], 1):
@@ -397,11 +410,12 @@ def texture_from_views(
     return mesh, MultiviewReport(observed_fraction=round(float(observed.mean()), 3), views=fits)
 
 
-def load_photos(folder: Path) -> dict[str, Image.Image]:
+def load_photos(folder: Path, *, delight: bool = False) -> dict[str, Image.Image]:
     photos: dict[str, Image.Image] = {}
     for name in (*VIEWS, *DETAIL_VIEWS):
         path = folder / f"{name}-cutout.png"
         if path.is_file():
             with Image.open(path) as image:
-                photos[name] = image.convert("RGBA")
+                rgba = image.convert("RGBA")
+                photos[name] = delight_pil(rgba) if delight else rgba
     return photos

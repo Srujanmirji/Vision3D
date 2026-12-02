@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Images } from "lucide-react";
 import { FourViewPicker } from "@/components/upload/FourViewPicker";
-import { AlertBanner, Button, Dialog } from "@/components/ui";
+import { AlertBanner, Button, CopperSwitch, Dialog } from "@/components/ui";
 import {
   cancelJob,
   discardTexture,
@@ -23,6 +23,7 @@ import { CAMERA_PRESETS, DEFAULT_FOV_DEG, type CameraPreset } from "./viewerType
 export function RebuildTexture({ model, onSaved }: { model: ModelAsset; onSaved: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const [photos, setPhotos] = useState<FourViews>({});
+  const [delight, setDelight] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
   const [working, setWorking] = useState(false);
@@ -49,7 +50,11 @@ export function RebuildTexture({ model, onSaved }: { model: ModelAsset; onSaved:
       let id = jobId;
       if (!id) {
         setStatus("Uploading replacement photos");
-        id = (await rebuildTexture(model.id, photos, controller.signal)).job_id;
+        id = (
+          delight
+            ? await rebuildTexture(model.id, photos, controller.signal, true)
+            : await rebuildTexture(model.id, photos, controller.signal)
+        ).job_id;
         setJobId(id);
       }
       const result = await pollJobUntilDone(
@@ -180,7 +185,21 @@ export function RebuildTexture({ model, onSaved }: { model: ModelAsset; onSaved:
           ) : (
             <>
               {working && <p role="status" className="text-sm text-ink-primary">{status}</p>}
-              {open && <FourViewPicker value={photos} onChange={setPhotos} disabled={working || Boolean(jobId)} detailViews />}
+              {open && (
+                <>
+                  <FourViewPicker value={photos} onChange={setPhotos} disabled={working || Boolean(jobId)} detailViews />
+                  <div className="rounded-[10px] border border-border-subtle bg-obsidian/55 px-3.5 py-2.5">
+                    <CopperSwitch
+                      id="rebuild-delight-switch"
+                      label="Suppress specular glare"
+                      labelClassName="text-xs font-medium text-ink-primary"
+                      checked={delight}
+                      disabled={working || Boolean(jobId)}
+                      onCheckedChange={setDelight}
+                    />
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>

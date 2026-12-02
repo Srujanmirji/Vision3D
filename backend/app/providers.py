@@ -11,10 +11,14 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from .box import build_box_object
+from .box import DEPTH_RATIO, build_box_object
 from .lathe import build_round_object
 from .mesh import finish_mesh
 from .schemas import Failure
+
+BACK_IMAGE_NAME = "back_input.png"
+DEPTH_RATIO_FILE = "depth_ratio.txt"
+DELIGHT_MARKER = "delight"
 
 Kind = Literal["triposr", "hunyuan", "local", "sf3d", "round", "box", "scan", "import", "views", "improve", "retexture"]
 LOCAL_SCRIPTS = Path(__file__).resolve().parents[1] / "local_triposr"
@@ -116,9 +120,23 @@ def invoke_shape(kind: Kind, home: Path, image: Path, folder: Path, limit: int) 
     send(stage="provider_preprocessing")
     cutout = folder / "cutout.png"
     run_child([python, str(LOCAL_SCRIPTS / "prep.py"), str(image), str(cutout), "--cutout"], local_env(home))
+    back_source = folder.parent / BACK_IMAGE_NAME
+    back_cutout: Path | None = None
+    if back_source.is_file():
+        back_cutout = folder / "back_cutout.png"
+        run_child(
+            [python, str(LOCAL_SCRIPTS / "prep.py"), str(back_source), str(back_cutout), "--cutout"],
+            local_env(home),
+        )
+    delight = (folder.parent / DELIGHT_MARKER).is_file()
+    depth_file = folder.parent / DEPTH_RATIO_FILE
+    depth_ratio = float(depth_file.read_text().strip()) if depth_file.is_file() else DEPTH_RATIO
     send(stage="provider_running")
     raw = folder / "raw.glb"
-    (build_box_object if kind == "box" else build_round_object)(cutout, raw)
+    if kind == "box":
+        build_box_object(cutout, raw, back_cutout=back_cutout, depth_ratio=depth_ratio, delight=delight)
+    else:
+        build_round_object(cutout, raw, back_cutout=back_cutout, delight=delight)
     send(stage="validating")
     info = finish_mesh(raw, folder / "model.glb", limit, allow_shape=False)
     send(info=info.model_dump())

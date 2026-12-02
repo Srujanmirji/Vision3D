@@ -56,6 +56,16 @@ interface ImageInputPanelProps {
   qualityOptions?: QualityOption[];
   quality?: string;
   onQualityChange?: (qualityId: string) => void;
+  /** Optional back label photo for Round or Box mode. */
+  backImage?: ValidatedImageInfo | null;
+  onBackImageValidated?: (image: ValidatedImageInfo) => void;
+  onClearBackImage?: () => void;
+  /** Optional depth-to-width ratio for Box mode. */
+  depthRatio?: number;
+  onDepthRatioChange?: (ratio: number) => void;
+  /** Optional specular glare de-lighting switch. */
+  delight?: boolean;
+  onDelightChange?: (on: boolean) => void;
   onAllowExternalProcessingChange: (allowed: boolean) => void;
   maxUploadBytes?: number;
   isGenerating: boolean;
@@ -90,6 +100,13 @@ export function ImageInputPanel({
   qualityOptions = [],
   quality = "",
   onQualityChange,
+  backImage = null,
+  onBackImageValidated,
+  onClearBackImage,
+  depthRatio = 0.35,
+  onDepthRatioChange,
+  delight = false,
+  onDelightChange,
   onAllowExternalProcessingChange,
   maxUploadBytes = DEFAULT_MAX_UPLOAD_BYTES,
   isGenerating,
@@ -99,6 +116,7 @@ export function ImageInputPanel({
   fileInputRef,
 }: ImageInputPanelProps) {
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const backInputRef = useRef<HTMLInputElement>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
@@ -124,6 +142,20 @@ export function ImageInputPanel({
       return;
     }
     onImageValidated(result.data);
+  };
+
+  const handleBackFile = async (file?: File) => {
+    if (isGenerating || !file || !onBackImageValidated) return;
+    setValidationError(null);
+    const result = await validateImageFile(
+      file,
+      originalPhotoLimit(maxUploadBytes),
+    );
+    if (!result.ok) {
+      setValidationError(result.error.message);
+      return;
+    }
+    onBackImageValidated(result.data);
   };
 
   return (
@@ -342,6 +374,129 @@ export function ImageInputPanel({
             disabled={isGenerating}
           />
         )}
+
+        {(mode === "round" || mode === "box") && onBackImageValidated ? (
+          <div className="rounded-[10px] border border-border-subtle bg-obsidian/55 p-3 space-y-2.5">
+            <input
+              ref={backInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="sr-only"
+              aria-label="Choose optional back label photo"
+              disabled={isGenerating}
+              onChange={(e) => {
+                void handleBackFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-ink-primary">
+                Back Label Photo
+              </span>
+              <span className="text-[11px] text-ink-muted">Optional</span>
+            </div>
+            {backImage ? (
+              <div className="flex items-center justify-between gap-2.5 rounded-[8px] border border-border-subtle bg-panel p-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={backImage.previewUrl}
+                    alt="Back label preview"
+                    className="h-10 w-10 shrink-0 rounded-[6px] border border-border-subtle object-cover"
+                  />
+                  <span className="truncate text-xs text-ink-primary">
+                    {backImage.file.name}
+                  </span>
+                </div>
+                {onClearBackImage ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isGenerating}
+                    onClick={onClearBackImage}
+                  >
+                    Clear
+                  </Button>
+                ) : null}
+              </div>
+            ) : (
+              <p className="text-[11px] leading-snug text-ink-secondary">
+                Add a photo of the back so rear labels and nutrition text stay sharp instead of colour-matched.
+              </p>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={isGenerating}
+              onClick={() => backInputRef.current?.click()}
+            >
+              <ImagePlus className="h-3.5 w-3.5 text-copper" />
+              {backImage ? "Change Back Photo" : "Add Back Photo"}
+            </Button>
+          </div>
+        ) : null}
+
+        {mode === "box" && onDepthRatioChange ? (
+          <div className="rounded-[10px] border border-border-subtle bg-obsidian/55 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="box-depth-ratio" className="text-xs font-medium text-ink-primary">
+                Box Depth ÷ Width
+              </label>
+              <span className="font-mono text-[11px] text-copper">
+                {depthRatio.toFixed(2)}×
+              </span>
+            </div>
+            <input
+              id="box-depth-ratio"
+              type="range"
+              min="0.08"
+              max="1.50"
+              step="0.02"
+              value={depthRatio}
+              disabled={isGenerating}
+              onChange={(e) => onDepthRatioChange(e.currentTarget.valueAsNumber)}
+              className="h-8 w-full accent-copper"
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { label: "Thin / Book", ratio: 0.12 },
+                { label: "Carton", ratio: 0.35 },
+                { label: "Deep Box", ratio: 0.65 },
+                { label: "Cube", ratio: 1.0 },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={() => onDepthRatioChange(preset.ratio)}
+                  className={`min-h-[28px] rounded-[6px] border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    Math.abs(depthRatio - preset.ratio) < 0.015
+                      ? "border-copper/60 bg-copper/15 text-copper"
+                      : "border-border-subtle bg-panel text-ink-secondary hover:text-ink-primary"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {onDelightChange ? (
+          <div className="rounded-[10px] border border-border-subtle bg-obsidian/55 px-3.5 py-2.5">
+            <CopperSwitch
+              id="delight-glare-switch"
+              label="Suppress specular glare"
+              labelClassName="text-xs font-medium text-ink-primary"
+              checked={delight}
+              disabled={isGenerating}
+              onCheckedChange={onDelightChange}
+            />
+            <p className="mt-1 text-[11px] leading-snug text-ink-secondary">
+              Attenuates glossy reflections on shiny plastic, cans, and bottles.
+            </p>
+          </div>
+        ) : null}
 
         {onQualityChange && qualityOptions.length >= 2 && (
           <QualitySelect

@@ -12,6 +12,7 @@ import numpy as np
 import trimesh
 from PIL import Image
 
+from .delight import delight_pil
 from .schemas import Failure
 
 SEGMENTS = 128  # points around the circumference
@@ -75,9 +76,16 @@ def row_colours(rgba: np.ndarray, centre: np.ndarray, half_width: np.ndarray, ro
     return result
 
 
-def build_round_object(cutout: Path, output: Path) -> None:
+def build_round_object(
+    cutout: Path,
+    output: Path,
+    *,
+    back_cutout: Path | None = None,
+    delight: bool = False,
+) -> None:
     with Image.open(cutout) as source:
-        rgba = np.asarray(source.convert("RGBA"), dtype=np.float64)
+        front_image = delight_pil(source.convert("RGBA")) if delight else source.convert("RGBA")
+        rgba = np.asarray(front_image, dtype=np.float64)
     rows, centre, radius = silhouette(rgba[..., 3])
     radius = smooth(radius)
     # A straight axis through the row centres: a slightly tilted photo still gives an upright model.
@@ -96,8 +104,33 @@ def build_round_object(cutout: Path, output: Path) -> None:
     photo = sample(rgba[..., :3], xx, yy)
 
     row_colour = row_colours(rgba, tex_c, tex_r, tex_y)
-    weight = np.clip((BLEND_ANGLE - np.abs(theta)) / (BLEND_ANGLE - PHOTO_ANGLE), 0, 1)[None, :, None]
-    blended = weight * photo + (1 - weight) * row_colour[:, None, :]
+    front_weight = np.clip((BLEND_ANGLE - np.abs(theta)) / (BLEND_ANGLE - PHOTO_ANGLE), 0, 1)[None, :, None]
+    if back_cutout is not None and back_cutout.is_file():
+        with Image.open(back_cutout) as back_source:
+            back_img = delight_pil(back_source.convert("RGBA")) if delight else back_source.convert("RGBA")
+            back_rgba = np.asarray(back_img, dtype=np.float64)
+        b_rows, b_centre, b_radius = silhouette(back_rgba[..., 3])
+        b_radius = smooth(b_radius)
+        b_slope, b_intercept = np.polyfit(b_rows, b_centre, 1)
+        b_top, b_bottom = b_rows[0], b_rows[-1]
+        b_tex_y = b_top + (np.arange(TEXTURE_HEIGHT) + 0.5) / TEXTURE_HEIGHT * (b_bottom - b_top)
+        b_tex_r = np.interp(b_tex_y, b_rows, b_radius)
+        b_tex_c = b_intercept + b_slope * b_tex_y
+        # Angle relative to the -Z back direction (+alpha maps to +x on the back photo without mirroring).
+        back_angle = np.arctan2(-np.sin(theta), -np.cos(theta))
+        back_hemi = np.abs(back_angle) < np.pi / 2
+        b_yy = np.repeat(b_tex_y[:, None], TEXTURE_WIDTH, axis=1)
+        b_xx = b_tex_c[:, None] + b_tex_r[:, None] * np.where(back_hemi, np.sin(back_angle), 0)[None, :]
+        back_photo = sample(back_rgba[..., :3], b_xx, b_yy)
+        back_row_colour = row_colours(back_rgba, b_tex_c, b_tex_r, b_tex_y)
+        side_colour = 0.5 * (row_colour + back_row_colour)
+        back_weight = np.clip((BLEND_ANGLE - np.abs(back_angle)) / (BLEND_ANGLE - PHOTO_ANGLE), 0, 1)[
+            None, :, None
+        ]
+        side_weight = np.clip(1.0 - front_weight - back_weight, 0.0, 1.0)
+        blended = front_weight * photo + back_weight * back_photo + side_weight * side_colour[:, None, :]
+    else:
+        blended = front_weight * photo + (1 - front_weight) * row_colour[:, None, :]
     texture = Image.fromarray(blended.clip(0, 255).astype(np.uint8))
 
     # Mesh: rings of the profile, spun around the vertical axis; units are "object heights".
