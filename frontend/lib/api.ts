@@ -798,9 +798,41 @@ export async function sendViewsCapture(token: string, views: FourViews, signal?:
   for (const [view, file] of Object.entries(views)) {
     if (file) formData.append(view, await shrinkForUpload(file, VIEW_UPLOAD_MAX_EDGE));
   }
-  return requestJson<CaptureInfo>(`/v1/captures/${encodeURIComponent(token)}/views`, {
+  const upload = () => requestJson<CaptureInfo>(`/v1/captures/${encodeURIComponent(token)}/views`, {
     method: "POST", body: formData, credentials: "omit", signal,
   }, SCAN_UPLOAD_TIMEOUT_MS);
+  const isInterrupted = (error: unknown) => error instanceof Vision3DApiError && (
+    error.code === "NETWORK_ERROR" || error.code === "TIMEOUT" || error.status >= 500
+  );
+  const isUsed = (error: unknown) => error instanceof Vision3DApiError && error.code === "CAPTURE_USED";
+  const checkReceipt = async (uploadError: unknown) => {
+    try {
+      return await getCaptureInfo(token, signal);
+    } catch (statusError) {
+      checkAbort(signal);
+      throw isInterrupted(statusError) ? uploadError : statusError;
+    }
+  };
+
+  try {
+    return await upload();
+  } catch (error) {
+    if (!isInterrupted(error) && !isUsed(error)) throw error;
+    // A lost response can leave the upload queued under this single-use token.
+    const receipt = await checkReceipt(error);
+    if (receipt.received) return receipt;
+    if (isUsed(error)) throw error;
+  }
+
+  try {
+    return await upload();
+  } catch (error) {
+    if (isInterrupted(error) || isUsed(error)) {
+      const receipt = await checkReceipt(error);
+      if (receipt.received) return receipt;
+    }
+    throw error;
+  }
 }
 
 /** Desktop: the job ID once the phone has sent its photo, otherwise null. */
