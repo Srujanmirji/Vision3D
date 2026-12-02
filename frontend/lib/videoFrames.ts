@@ -31,6 +31,12 @@ export function selectSharpSectorFrames<T>(
 }
 
 const ACCEPTED_VIDEO_EXTENSIONS = [".mp4", ".mov", ".webm", ".m4v"];
+const VIDEO_TYPES: Record<string, string> = {
+  mov: "video/quicktime",
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  webm: "video/webm",
+};
 const MAX_FRAME_EDGE = 1280;
 const SCORE_EDGE = 448;
 
@@ -40,10 +46,17 @@ function isVideoFile(file: File): boolean {
   return ACCEPTED_VIDEO_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
-function waitForVideo(
+function videoSource(file: File): Blob {
+  if (file.type.startsWith("video/") && file.type !== "video/x-quicktime") return file;
+  const type = VIDEO_TYPES[file.name.toLowerCase().split(".").pop() ?? ""];
+  return type ? file.slice(0, file.size, type) : file;
+}
+
+function waitForVideoFrame(
   video: HTMLVideoElement,
-  event: "loadedmetadata" | "seeked",
+  ready: () => boolean,
   start: () => void,
+  message: string,
   signal?: AbortSignal,
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
@@ -51,30 +64,35 @@ function waitForVideo(
       reject(new DOMException("Cancelled", "AbortError"));
       return;
     }
+    const events = ["loadeddata", "canplay", "seeked", "timeupdate"];
     const cleanup = () => {
       window.clearTimeout(timeout);
-      video.removeEventListener(event, onReady);
+      window.clearInterval(poll);
+      events.forEach((event) => video.removeEventListener(event, check));
       video.removeEventListener("error", onError);
       signal?.removeEventListener("abort", onAbort);
     };
-    const onReady = () => {
+    const check = () => {
+      if (!ready()) return;
       cleanup();
       resolve();
     };
     const onError = () => {
       cleanup();
-      reject(new Error("This browser could not decode the video. Try a different clip."));
+      reject(new Error(message));
     };
     const onAbort = () => {
       cleanup();
       reject(new DOMException("Cancelled", "AbortError"));
     };
-    const timeout = window.setTimeout(onError, 12000);
-    video.addEventListener(event, onReady, { once: true });
+    const timeout = window.setTimeout(onError, 15000);
+    const poll = window.setInterval(check, 100);
+    events.forEach((event) => video.addEventListener(event, check));
     video.addEventListener("error", onError, { once: true });
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
       start();
+      check();
     } catch (error) {
       cleanup();
       reject(error);
@@ -115,13 +133,29 @@ export async function extractWalkaroundKeyframes(
     throw new Error("Choose an MP4, MOV, or WebM walk-around video clip.");
   }
   const oversample = options?.oversample ?? (targetCount <= 6 ? 3 : 2);
-  const url = URL.createObjectURL(videoFile);
+  const url = URL.createObjectURL(videoSource(videoFile));
   const video = document.createElement("video");
   video.muted = true;
   video.playsInline = true;
   video.preload = "auto";
+  video.tabIndex = -1;
+  video.setAttribute("aria-hidden", "true");
+  // Keep the decoder attached to the document for WebKit without adding visible playback controls.
+  video.style.cssText = "position:fixed;left:-2px;bottom:0;width:1px;height:1px;pointer-events:none";
+  document.body.append(video);
   try {
-    await waitForVideo(video, "loadedmetadata", () => { video.src = url; }, options?.signal);
+    await waitForVideoFrame(
+      video,
+      () => video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
+      () => {
+        video.src = url;
+        // On iOS, preloading can stop after metadata until playback is requested.
+        void video.play().catch(() => {});
+      },
+      "This browser could not open the clip. Try an H.264 MP4 video, or add photos manually.",
+      options?.signal,
+    );
+    video.pause();
 
     const duration = video.duration;
     if (!Number.isFinite(duration) || duration < 1.2) {
@@ -161,7 +195,14 @@ export async function extractWalkaroundKeyframes(
         const index = s * oversample + k;
         const frac = (index + 0.5) / totalSamples;
         const timestamp = usableStart + frac * usableSpan;
-        await waitForVideo(video, "seeked", () => { video.currentTime = timestamp; }, options?.signal);
+        await waitForVideoFrame(
+          video,
+          () => !video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+            && Math.abs(video.currentTime - timestamp) < 0.1,
+          () => { video.currentTime = timestamp; },
+          "The clip opened, but a frame could not be read. Try a shorter clip or add photos manually.",
+          options?.signal,
+        );
 
         scoreCtx.drawImage(video, 0, 0, scoreW, scoreH);
         const { data } = scoreCtx.getImageData(0, 0, scoreW, scoreH);
@@ -191,7 +232,9 @@ export async function extractWalkaroundKeyframes(
       sharpnessScores: picked.map((entry) => Math.round(entry.sharpness)),
     };
   } finally {
+    video.pause();
     video.removeAttribute("src");
+    video.remove();
     video.load();
     URL.revokeObjectURL(url);
   }

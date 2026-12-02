@@ -6,6 +6,8 @@ Four-photo QR capture offers **Extract 4 views from video**. Guided Capture link
 
 Chromium decoded an MP4 and populated all four JPEG previews at 375 px. The browser check used the real extractor and a fixture capture token. The phone integration test covered replacing a frame and submitting the correct files. ESLint, TypeScript, 114 frontend tests, and the production build passed. Ruff, mypy, and 111 backend tests passed, with four skipped. Physical iPhone and Android decoding remain unverified.
 
+Safari follow-up. The decoder now waits for video data before the first seek and keeps its muted inline media element attached until cleanup. It infers the media type from the extension when the picker supplies a generic type. macOS WebKit produced four distinct JPEGs from AVC MP4 and HEVC MOV, and Chromium passed the AVC test. The clip from the reported iPhone failure was unavailable for verification.
+
 ## Rebuild texture — 30 November 2026
 
 On the detail page for a multiview model, **Rebuild texture** takes a front photo and at least one other side. Top and Bottom are optional. The local worker uses the existing cut-out and texture projection steps and compares oriented triangles against the saved mesh before publishing. The comparison opens in Unlit with shared camera presets. The owner can save the draft as a separate model or discard it. The original and its share links remain available. The API advertises `rebuild_texture` when the local Hunyuan installation is configured. See [API.md](API.md) for routes and draft retention.
