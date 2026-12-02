@@ -1,5 +1,11 @@
 # Vision3D engineering handoff
 
+## Phone video capture — 2 December 2026
+
+Four-photo QR capture offers **Extract 4 views from video**. Guided Capture links expose it through **Use my own photos or video**. The browser picks four frames in Front, Right, Back, Left order and fills the editable slots. The video stays on the device. Only the chosen photos are sent when the user submits, and existing Top and Bottom photos remain selected. The extractor samples by time and sharpness. Review the angles before sending.
+
+Chromium decoded an MP4 and populated all four JPEG previews at 375 px. The browser check used the real extractor and a fixture capture token. The phone integration test covered replacing a frame and submitting the correct files. ESLint, TypeScript, 114 frontend tests, and the production build passed. Ruff, mypy, and 111 backend tests passed, with four skipped. Physical iPhone and Android decoding remain unverified.
+
 ## Rebuild texture — 30 November 2026
 
 On the detail page for a multiview model, **Rebuild texture** takes a front photo and at least one other side. Top and Bottom are optional. The local worker uses the existing cut-out and texture projection steps and compares oriented triangles against the saved mesh before publishing. The comparison opens in Unlit with shared camera presets. The owner can save the draft as a separate model or discard it. The original and its share links remain available. The API advertises `rebuild_texture` when the local Hunyuan installation is configured. See [API.md](API.md) for routes and draft retention.

@@ -141,7 +141,7 @@ export function GuidedCapture({
         </>
       ) : null}
       <Button size="lg" variant="ghost" disabled={sending} onClick={onUseOwn}>
-        {count ? "Review or replace photos manually" : "Use my own photos"}
+        {count ? "Review or replace photos manually" : "Use my own photos or video"}
       </Button>
     </div>
   );

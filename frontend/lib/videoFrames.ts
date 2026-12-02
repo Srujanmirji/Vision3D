@@ -40,33 +40,45 @@ function isVideoFile(file: File): boolean {
   return ACCEPTED_VIDEO_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
-function seekVideo(video: HTMLVideoElement, timeSec: number, signal?: AbortSignal): Promise<void> {
+function waitForVideo(
+  video: HTMLVideoElement,
+  event: "loadedmetadata" | "seeked",
+  start: () => void,
+  signal?: AbortSignal,
+): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     if (signal?.aborted) {
       reject(new DOMException("Cancelled", "AbortError"));
       return;
     }
     const cleanup = () => {
-      video.removeEventListener("seeked", onSeeked);
+      window.clearTimeout(timeout);
+      video.removeEventListener(event, onReady);
       video.removeEventListener("error", onError);
       signal?.removeEventListener("abort", onAbort);
     };
-    const onSeeked = () => {
+    const onReady = () => {
       cleanup();
       resolve();
     };
     const onError = () => {
       cleanup();
-      reject(new Error("Could not decode a frame from this video."));
+      reject(new Error("This browser could not decode the video. Try a different clip."));
     };
     const onAbort = () => {
       cleanup();
       reject(new DOMException("Cancelled", "AbortError"));
     };
-    video.addEventListener("seeked", onSeeked, { once: true });
+    const timeout = window.setTimeout(onError, 12000);
+    video.addEventListener(event, onReady, { once: true });
     video.addEventListener("error", onError, { once: true });
     signal?.addEventListener("abort", onAbort, { once: true });
-    video.currentTime = timeSec;
+    try {
+      start();
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
   });
 }
 
@@ -108,21 +120,8 @@ export async function extractWalkaroundKeyframes(
   video.muted = true;
   video.playsInline = true;
   video.preload = "auto";
-  video.src = url;
-
   try {
-    await new Promise<void>((resolve, reject) => {
-      const onLoaded = () => {
-        video.removeEventListener("error", onErr);
-        resolve();
-      };
-      const onErr = () => {
-        video.removeEventListener("loadedmetadata", onLoaded);
-        reject(new Error("This video format could not be decoded in the browser."));
-      };
-      video.addEventListener("loadedmetadata", onLoaded, { once: true });
-      video.addEventListener("error", onErr, { once: true });
-    });
+    await waitForVideo(video, "loadedmetadata", () => { video.src = url; }, options?.signal);
 
     const duration = video.duration;
     if (!Number.isFinite(duration) || duration < 1.2) {
@@ -162,7 +161,7 @@ export async function extractWalkaroundKeyframes(
         const index = s * oversample + k;
         const frac = (index + 0.5) / totalSamples;
         const timestamp = usableStart + frac * usableSpan;
-        await seekVideo(video, timestamp, options?.signal);
+        await waitForVideo(video, "seeked", () => { video.currentTime = timestamp; }, options?.signal);
 
         scoreCtx.drawImage(video, 0, 0, scoreW, scoreH);
         const { data } = scoreCtx.getImageData(0, 0, scoreW, scoreH);

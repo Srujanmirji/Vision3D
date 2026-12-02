@@ -1,6 +1,12 @@
 # Implementation checklist
 Mark tasks complete only after verification.
 
+## Phone video capture — 2 December 2026
+
+- [x] Add four-frame extraction to phone capture links and the Guided Capture manual fallback. Reuse desktop extraction, review the selected frames, and submit only the chosen photos.
+- [x] Verify frame mapping, replacement, and explicit submission in the phone integration test. Verify actual MP4 decoding and keyboard access in Chromium at phone and desktop widths.
+- [ ] Verify video decoding and gallery selection on physical iPhone and Android devices.
+
 ## Studio, Reconstruction & Post-Processing Expansion (Groups 1, 2 & 3) — 2 December 2026
 
 ### Group 1: Studio Exports, Sharing & Library Organization
