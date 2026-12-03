@@ -8,7 +8,12 @@ export type CameraPreset =
 
 export type RenderMode = "textured" | "unlit" | "geometry" | "wireframe";
 
-export type InteractionMode = "orbit" | "pan";
+export type InteractionMode = "orbit" | "pan" | "ruler" | "pin";
+
+export interface SurfaceHit {
+  position: [number, number, number];
+  normal: [number, number, number];
+}
 
 export type LightingPreset = "studio" | "soft" | "contrast";
 

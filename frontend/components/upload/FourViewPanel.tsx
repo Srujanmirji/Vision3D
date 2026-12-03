@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { Camera, ScanLine, Smartphone } from "lucide-react";
-import { AlertBanner, Button, Dialog } from "@/components/ui";
+import { AlertBanner, Button, CopperSwitch, Dialog } from "@/components/ui";
 import { createViewsJob, formatUserError, hasShapePhotos, previewForeground, type FourViews, type ViewName } from "@/lib/api";
 import { askToNotify } from "@/lib/notify";
 import { FourViewPicker, VIEW_SLOTS } from "./FourViewPicker";
+import { FourViewVideoPicker } from "./FourViewVideoPicker";
 import { PhoneCaptureDialog } from "./PhoneCaptureDialog";
 
 export interface FourViewPanelProps {
@@ -76,6 +77,8 @@ function CutoutPreview({ views, onClose }: { views: FourViews; onClose: () => vo
 
 export function FourViewPanel({ disabled = false, foregroundPreview = false, detailViews = false, initialViews = {}, onJob }: FourViewPanelProps) {
   const [views, setViews] = useState<FourViews>(initialViews);
+  const [delight, setDelight] = useState(false);
+  const [extractingVideo, setExtractingVideo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -88,7 +91,7 @@ export function FourViewPanel({ disabled = false, foregroundPreview = false, det
     setBusy(true);
     setError(null);
     try {
-      const job = await createViewsJob(views);
+      const job = delight ? await createViewsJob(views, undefined, true) : await createViewsJob(views);
       onJob(job.job_id);
       setViews({});
     } catch (failure) {
@@ -110,24 +113,45 @@ export function FourViewPanel({ disabled = false, foregroundPreview = false, det
           setError(null);
           setViews(next);
         }}
-        disabled={disabled || busy}
+        disabled={disabled || busy || extractingVideo}
         detailViews={detailViews}
       />
       {count > 0 && !ready ? (
         <p className="text-xs text-red-300">Add the front photo and at least one more side.</p>
       ) : null}
+      <div className="rounded-[10px] border border-border-subtle bg-obsidian/55 px-3.5 py-2.5">
+        <CopperSwitch
+          id="four-view-delight"
+          label="Suppress specular glare"
+          labelClassName="text-xs font-medium text-ink-primary"
+          checked={delight}
+          disabled={disabled || busy || extractingVideo}
+          onCheckedChange={setDelight}
+        />
+        <p className="mt-1 text-[11px] text-ink-secondary">
+          Reduces shiny highlights on glossy bottles, cans, and lacquered packaging.
+        </p>
+      </div>
       <div className="grid grid-cols-1 gap-2">
-        <Button size="lg" variant="primary" onClick={() => void submit()} disabled={disabled || busy || !ready} loading={busy}>
+        <Button size="lg" variant="primary" onClick={() => void submit()} disabled={disabled || busy || extractingVideo || !ready} loading={busy}>
           <Camera aria-hidden="true" className="size-4" />
           {busy ? "Uploading photos…" : count ? `Build from ${count} photo${count === 1 ? "" : "s"}` : "Build from photos"}
         </Button>
+        <FourViewVideoPicker
+          disabled={disabled || busy}
+          onExtractingChange={setExtractingVideo}
+          onExtract={(extracted) => {
+            setError(null);
+            setViews((current) => ({ ...current, ...extracted }));
+          }}
+        />
         {foregroundPreview ? (
-          <Button size="lg" variant="secondary" onClick={() => setPreviewOpen(true)} disabled={disabled || busy || !count}>
+          <Button size="lg" variant="secondary" onClick={() => setPreviewOpen(true)} disabled={disabled || busy || extractingVideo || !count}>
             <ScanLine aria-hidden="true" className="size-4" />
             Preview cut-outs
           </Button>
         ) : null}
-        <Button size="lg" variant="secondary" onClick={() => setPhoneOpen(true)} disabled={disabled || busy}>
+        <Button size="lg" variant="secondary" onClick={() => setPhoneOpen(true)} disabled={disabled || busy || extractingVideo}>
           <Smartphone aria-hidden="true" className="size-4" />
           Use phone
         </Button>

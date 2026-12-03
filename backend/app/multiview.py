@@ -3,8 +3,8 @@
 Each photo's camera is fitted to its outline (orthographic: Hunyuan3D-2mv is trained on level orthographic views;
 real photos at a few metres are close to that). The fit starts from the view's nominal direction and refines
 azimuth, elevation, roll, scale and offset by maximising outline overlap. Strong colour agreement between
-neighbours can further refine azimuth. Every texel is then coloured from the photos that see it (z-buffer
-occlusion, facing weight). Unseen texels use smooth local medians from reliable visible surfaces.
+neighbours can further refine azimuth. The bake selects a primary photo per surface patch and blends only
+agreeing observations. Unseen texels use smooth local medians from reliable visible surfaces.
 """
 
 from dataclasses import dataclass
@@ -19,7 +19,9 @@ from scipy.ndimage import map_coordinates  # type: ignore[import-untyped]
 from scipy.optimize import minimize  # type: ignore[import-untyped]
 from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
+from .delight import delight_pil, glare_confidence
 from .texture import _dilate, _rasterize, _surface_atlas, to_lab, to_linear, to_srgb
+from .texture_blend import TextureSources, exposure_gains, patch_sources
 
 # Camera direction for each view, in degrees about +Y; 0 is the model's front (+Z). "left" is a quarter turn to
 # the photographer's left, i.e. the camera on +X, which matches Hunyuan3D-2mv's convention.
@@ -36,6 +38,7 @@ MIN_VIEW_IOU = 0.6
 ALIGN_SAMPLES = 6000
 ALIGN_LIMIT = 35
 ALIGN_FACING = 0.3
+POLAR_NORMAL_MIN = 0.85
 MIN_ALIGN_OVERLAP = 160
 FILL_SAMPLES = 30_000
 FILL_CELL_FRACTION = 0.07
@@ -275,6 +278,76 @@ def _fill_unseen(points: np.ndarray, observed_points: np.ndarray, observed_rgb: 
     ], axis=-1)
 
 
+def _photo_projection(
+    fitted: FittedPhoto, mesh: trimesh.Trimesh, points: np.ndarray, normals: np.ndarray, *, full: bool,
+) -> Projection:
+    size = fitted.framed.width if full else FIT_SIZE
+    framed = fitted.framed if full else fitted.framed.resize((size, size))
+    view = OrthoView(fitted.params, size)
+    view.scale *= size / FIT_SIZE
+    view.offset = fitted.params[4:6] * size / FIT_SIZE
+    alpha = np.asarray(framed.getchannel("A").filter(ImageFilter.MinFilter(5 if full else 3))) > 230
+    colour = np.asarray(framed.convert("RGB"), dtype=np.float32) / 255
+    return _project_surface(view, mesh, points, normals, alpha, colour, GRAZING)
+
+
+def _source_score(name: str, projection: Projection, normals: np.ndarray, resolution: float) -> np.ndarray:
+    visible = projection.visible
+    if name in DETAIL_VIEWS:
+        up = 1 if name == "top" else -1
+        visible = visible & (up * normals[:, 1] >= POLAR_NORMAL_MIN)
+    return np.asarray(np.maximum(projection.facing, 0) ** 3 * visible * resolution, dtype=np.float32)
+
+
+def _texture_sources(
+    mesh: trimesh.Trimesh, topology: trimesh.Trimesh, fitted: list[FittedPhoto],
+    points: np.ndarray, normals: np.ndarray, face_ids: np.ndarray,
+) -> TextureSources:
+    centres = mesh.triangles_center
+    face_normals = mesh.face_normals
+    sample_points, sample_faces = trimesh.sample.sample_surface(mesh, ALIGN_SAMPLES, seed=0)
+    probes = np.concatenate((centres, sample_points))
+    probe_normals = np.concatenate((face_normals, face_normals[sample_faces]))
+    pixel_density = np.array([np.exp(photo.params[3]) * photo.framed.width for photo in fitted])
+    resolutions = np.clip(pixel_density / pixel_density.max(), 0.65, 1)
+    side_views = sum(photo.name in VIEWS for photo in fitted)
+    scores, colours, masks = [], [], []
+    for photo, scale in zip(fitted, resolutions, strict=True):
+        projected = _photo_projection(photo, mesh, probes, probe_normals, full=False)
+        score = _source_score(photo.name, projected, probe_normals, float(scale))
+        scores.append(score[:len(centres)])
+        if photo.name in VIEWS:
+            colours.append(projected.pixels[len(centres):])
+            masks.append(projected.visible[len(centres):] & (projected.facing[len(centres):] > FACING))
+
+    gains = exposure_gains(colours, masks)
+    edges = topology.face_adjacency
+    same_surface = (face_normals[edges[:, 0]] * face_normals[edges[:, 1]]).sum(axis=1) > 0.65
+    owners = patch_sources(np.array(scores), edges[same_surface])[face_ids]
+    sources = TextureSources(len(points))
+    for index, (photo, scale) in enumerate(zip(fitted, resolutions, strict=True)):
+        projected = _photo_projection(photo, mesh, points, normals, full=True)
+        score = _source_score(photo.name, projected, normals, float(scale))
+        # Down-weight localized mirror glare so an oblique diffuse view takes priority where available.
+        size = photo.framed.width
+        framed_rgb = np.asarray(photo.framed.convert("RGB"), dtype=np.float32) / 255
+        framed_alpha = np.asarray(photo.framed.getchannel("A")) > 127
+        glare_map = glare_confidence(framed_rgb, framed_alpha)
+        view_cam = OrthoView(photo.params, size)
+        view_cam.scale *= size / FIT_SIZE
+        view_cam.offset = photo.params[4:6] * size / FIT_SIZE
+        seen_xy = view_cam.project(points)[:, :2]
+        gx = np.clip(seen_xy[:, 0].astype(int), 0, size - 1)
+        gy = np.clip(seen_xy[:, 1].astype(int), 0, size - 1)
+        score *= 1.0 - 0.72 * glare_map[gy, gx]
+        score[owners == index] *= 1.3
+        pixels = projected.pixels
+        if index < side_views and not np.allclose(gains[index], 1):
+            pixels = to_srgb(to_linear(pixels) * gains[index])
+        sources.add(index, pixels, score, projected.facing)
+    return sources
+
+
 def texture_from_views(
     shape: trimesh.Trimesh, photos: dict[str, Image.Image]
 ) -> tuple[trimesh.Trimesh, MultiviewReport] | None:
@@ -310,36 +383,21 @@ def texture_from_views(
     mapping, faces, uv = xatlas.parametrize(shape.vertices, shape.faces)
     mesh = trimesh.Trimesh(shape.vertices[mapping], faces, process=False)
     mesh.visual = trimesh.visual.TextureVisuals(uv=uv)  # type: ignore[no-untyped-call]
-    rows, cols, points, normals = _surface_atlas(mesh, ATLAS)
-    total = np.zeros((len(rows), 3))
-    weight_sum = np.zeros(len(rows))
-    best_facing = np.full(len(rows), FACING, dtype=np.float32)
-    fill_colours = np.zeros((len(rows), 3), dtype=np.float32)
+    rows, cols, points, normals, face_ids = _surface_atlas(mesh, ATLAS)
+    # Weld the UV seams for patch assignment while keeping the atlas face order.
+    topology = trimesh.Trimesh(shape.vertices, mapping[faces], process=False)
+    sources = _texture_sources(mesh, topology, fitted, points, normals, face_ids)
+    used = sources.finish()
     fit_by_name = {fit.view: fit for fit in fits}
-    for fitted_photo in fitted:
-        params, framed = fitted_photo.params, fitted_photo.framed
-        view = OrthoView(params.copy(), framed.width)
-        view.scale *= framed.width / FIT_SIZE
-        view.offset = params[4:6] * framed.width / FIT_SIZE
-        alpha = np.asarray(framed.getchannel("A").filter(ImageFilter.MinFilter(5))) > 230
-        colour = np.asarray(framed.convert("RGB"), np.float32) / 255
-        projection = _project_surface(view, mesh, points, normals, alpha, colour, GRAZING)
-        fit_by_name[fitted_photo.name].used_for_texture = bool(projection.visible.any())
-        facing = projection.facing
-        weight = np.clip((facing - GRAZING) / (FACING - GRAZING), 0, 1) ** 2 * projection.visible
-        total += weight[:, None] * projection.pixels
-        weight_sum += weight
-        stronger = projection.visible & (facing > best_facing)
-        best_facing[stronger] = facing[stronger]
-        fill_colours[stronger] = projection.pixels[stronger]
-    observed = weight_sum > 0
-    colours = np.zeros_like(total)
-    colours[observed] = total[observed] / weight_sum[observed, None]
+    for index, photo in enumerate(fitted):
+        fit_by_name[photo.name].used_for_texture = index in used
+    observed = sources.first_score > 0
+    colours = sources.primary
     if (~observed).any():
-        reliable = best_facing > FACING
+        reliable = sources.primary_facing > FACING
         if not reliable.any():
             return None
-        colours[~observed] = _fill_unseen(points[~observed], points[reliable], fill_colours[reliable])
+        colours[~observed] = _fill_unseen(points[~observed], points[reliable], colours[reliable])
     atlas = np.zeros((ATLAS, ATLAS, 3), np.float32)
     atlas[rows, cols] = colours
     covered = np.zeros((ATLAS, ATLAS), bool)
@@ -352,11 +410,12 @@ def texture_from_views(
     return mesh, MultiviewReport(observed_fraction=round(float(observed.mean()), 3), views=fits)
 
 
-def load_photos(folder: Path) -> dict[str, Image.Image]:
+def load_photos(folder: Path, *, delight: bool = False) -> dict[str, Image.Image]:
     photos: dict[str, Image.Image] = {}
     for name in (*VIEWS, *DETAIL_VIEWS):
         path = folder / f"{name}-cutout.png"
         if path.is_file():
             with Image.open(path) as image:
-                photos[name] = image.convert("RGBA")
+                rgba = image.convert("RGBA")
+                photos[name] = delight_pil(rgba) if delight else rgba
     return photos

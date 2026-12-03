@@ -1,6 +1,56 @@
 # Implementation checklist
 Mark tasks complete only after verification.
 
+## Phone video capture — 2 December 2026
+
+- [x] Add four-frame extraction to phone capture links and the Guided Capture manual fallback. Reuse desktop extraction, review the selected frames, and submit only the chosen photos.
+- [x] Verify frame mapping, replacement, and explicit submission in the phone integration test. Verify actual MP4 decoding and keyboard access in Chromium at phone and desktop widths.
+- [x] Harden local video decoding for Safari. Wait for the first decoded frame, normalize generic MOV file types, and distinguish opening errors from seek errors. Verify AVC MP4 and HEVC MOV in desktop WebKit.
+- [ ] Verify video decoding and gallery selection on physical iPhone and Android devices.
+
+## Studio, Reconstruction & Post-Processing Expansion (Groups 1, 2 & 3) — 2 December 2026
+
+### Group 1: Studio Exports, Sharing & Library Organization
+- [x] Add backend & browser export for OBJ + MTL + texture `.zip` and repaired watertight binary `.stl` (scaled to `mm` when real dimensions are measured).
+- [x] Add 360° turntable `.webm` video recording and transparent HD `.png` poster snapshot export.
+- [x] Add embeddable `<iframe />` 3D viewer route (`/embed/[token]` + `/embed/sample`) with scoped framing headers and Copy Embed Code action.
+- [x] Add model rename, tags, search/tag filtering, and side-by-side 3D model comparison in `My Models`.
+
+### Group 2: Smarter Reconstruction & Capture Modes
+- [x] Extend `Round` (`lathe.py`) and `Box` (`box.py`) modes with optional `back_image` photo wrapping and configurable `depth_ratio` (`Box` mode).
+- [x] Add client-side walk-around Video-to-3D sharp keyframe extractor (Laplacian sharpness + angular sector selection) feeding Four-Photo Multiview and Scan modes.
+- [x] Add specular highlight / glare suppression (`delight.py`) for single-photo, Round/Box, and multiview textures.
+- [x] Add opt-in enclosed interior background hole clearing (`Clear enclosed holes`) in foreground mask review (`ForegroundDialog.tsx` + `images.py`).
+
+### Group 3: PBR Materials, Mesh Decimation & 3D Callouts
+- [x] Add PBR material presets (`default`, `matte`, `plastic`, `metal`, `ceramic`, `frosted_glass`) persisted into `{id}.placed.glb` for viewer, USDZ, and AR.
+- [x] Add interactive UV-preserving mesh decimation / LOD export (`5k`, `15k`, `50k`, `Original` triangles) for fast web & mobile AR delivery.
+- [x] Add 3D point-to-point surface ruler (`positionAndNormalFromPoint`) and persistent 3D annotation hotspot pins shared on `/ar/[token]` and `/embed/[token]`.
+- [x] Pass Ruff and strict mypy across backend app and tests (42 files), ESLint, strict TypeScript, 21 Vitest suites (113 tests), and the Next.js production build. The full backend rerun passed 111 tests with 4 skipped. The Mac supervisor test passed both in isolation and as part of that rerun after an earlier startup timeout.
+
+## Rebuild texture — 30 November 2026
+
+- [x] Rebake photos on an owned multiview mesh without running shape inference. Verify the triangle coordinates and winding before publishing the private draft.
+- [x] Compare the original and rebuilt texture in Unlit from shared camera presets. Let the owner save a separate model or discard the draft.
+- [x] Verify owner access, restart recovery, saving, discarding and the real four-photo Nivea flow through GLB download. See [HANDOFF.md](HANDOFF.md).
+- [ ] Compare with a straight-down photo of the Nivea cap and test glare handling across other materials.
+
+## Detail-preserving mesh reduction — 30 November 2026
+
+- [x] Add a crease-weighted candidate to the existing Hunyuan multiview reduction and pass through the legacy result when the candidate fails geometry checks.
+- [x] Compare the same triangle budget on archived electronics, furniture and shoe meshes and verify a synthetic ring opening. Render all six archived reduced GLBs.
+- [x] Pass Ruff, strict mypy, 105 backend tests (4 skipped), TypeScript, ESLint and 107 frontend tests.
+- [ ] Verify the same flow with fresh guided photo sets and release after owner approval.
+
+## Multiview texture quality — 30 November 2026
+
+- [x] Rank and assign primary surface-patch views, blend agreeing colours, match side-photo exposure and constrain Top/Bottom to the ends.
+- [x] Validate displaced print, unreliable overlaps and bottom spill in regression tests. Compare the old and new bake on five archived synthetic view sets with geometry held fixed. Mean colour error fell on all five at the measured sample views.
+- [x] Verify all ten exported GLBs have matching geometry within each before/after pair and render in Chromium. Ruff, strict mypy, 100 backend tests (4 skipped), TypeScript, ESLint and 107 frontend tests passed.
+- [ ] Verify the bake on real, labelled photos with a visible label seam, openings, or thin structures. Save before/after Unlit views and confirm that the chosen variant helps independently of camera refinement.
+- [ ] Evaluate perspective and photo feature matching, then test mesh refinements against held-out views.
+- [ ] Release after owner approval.
+
 ## Guided Capture first slice — 29 November 2026
 
 - [x] Add a third capture option for bottles/cans and boxes/packages. Support a phone QR, the current device camera and the existing own-photos upload.

@@ -1,3 +1,4 @@
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 
@@ -9,18 +10,21 @@ from test_backend import colored_box, photo, terminal
 
 from app.config import Settings
 from app.main import create_app
-from app.mesh import finish_mesh
+from app.mesh import finish_mesh, load_mesh
 from app.multiview import (
     DETAIL_VIEWS,
     FIT_SIZE,
     VIEWS,
     FittedPhoto,
+    MultiviewReport,
     OrthoView,
+    ViewFit,
     fit_view,
     refine_azimuths,
     texture_from_views,
 )
 from app.providers import Provider
+from app.retexture import triangle_coordinates
 from app.schemas import MeshInfo
 from app.texture import to_lab
 
@@ -174,6 +178,39 @@ def test_optional_top_and_bottom_colour_existing_surfaces() -> None:
         assert errors[0] > 20 and errors[1] < 1, (name, errors)
 
 
+def test_bottom_photo_with_good_outline_cannot_stain_the_side_bevel() -> None:
+    section = np.array([[0, -0.5], [0.30, -0.5], [0.42, -0.32], [0.42, 0.30], [0.36, 0.50], [0, 0.50]])
+    bottle = trimesh.creation.revolve(section, sections=64)
+    bottle.apply_transform(np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]]))
+    side_colour = (180, 125, 70)
+    bottom_colour = (220, 38, 111)
+
+    def reference(azimuth: float, elevation: float, colour: tuple[int, int, int]) -> Image.Image:
+        view = OrthoView(np.array([azimuth, elevation, 0.0, np.log(130), 0.0, 0.0]), FIT_SIZE)
+        image = Image.new("RGBA", (FIT_SIZE, FIT_SIZE), (*colour, 255))
+        image.putalpha(Image.fromarray(view.silhouette(bottle).astype(np.uint8) * 255))
+        return image
+
+    sides = {name: reference(azimuth, 0, side_colour) for name, azimuth in VIEWS.items()}
+    built = texture_from_views(bottle, {**sides, "bottom": reference(*DETAIL_VIEWS["bottom"], bottom_colour)})
+    assert built is not None
+    mesh, report = built
+    assert report.views[-1].outline_iou == 1.0 and report.views[-1].used_for_texture
+    y_facing = mesh.face_normals[:, 1]
+    uv = np.asarray(mesh.visual.uv)  # type: ignore[union-attr]
+    atlas = np.asarray(mesh.visual.material.baseColorTexture.convert("RGB"))  # type: ignore[union-attr]
+    for faces, expected, sample_count in (
+        ((y_facing < -0.30) & (y_facing > -0.90), side_colour, 128),
+        (y_facing < -0.99, bottom_colour, 64),
+    ):
+        samples = uv[mesh.faces[faces]].mean(axis=1)
+        x = (samples[:, 0] * atlas.shape[1]).astype(int)
+        y = ((1 - samples[:, 1]) * atlas.shape[0]).astype(int)
+        assert len(samples) == sample_count
+        distance = np.linalg.norm(to_lab(atlas[y, x] / 255) - to_lab(np.array([expected]) / 255), axis=1)
+        assert distance.max() < 1, distance.max()
+
+
 def test_views_endpoint_needs_the_install_front_and_one_more_side(tmp_path: Path) -> None:
     seen: dict[str, object] = {}
 
@@ -206,6 +243,69 @@ def test_views_endpoint_needs_the_install_front_and_one_more_side(tmp_path: Path
         assert accepted.status_code == 202, accepted.text
         assert terminal(client, accepted.json()["job_id"])["status"] == "succeeded"
     assert seen == {"kind": "views", "views": ["back.png", "front.png", "top.png"]}
+
+
+def test_texture_preview_is_private_until_saved(tmp_path: Path) -> None:
+    async def runner(
+        provider: Provider, folder: Path, remove: bool, config: Settings, stage: Callable[[str], None],
+    ) -> MeshInfo:
+        report = MultiviewReport(observed_fraction=1, views=[ViewFit(view="front", outline_iou=1)])
+        if provider.kind == "retexture":
+            assert (folder.parent / "views/top.png").is_file()
+            shutil.copyfile(folder.parent / "base.glb", folder / "model.glb")
+            mesh = load_mesh(folder / "model.glb")
+            return MeshInfo(
+                triangles=len(mesh.faces), vertices=len(mesh.vertices), appearance="native_texture",
+                bounds_extent=(1, 1, 1), byte_size=(folder / "model.glb").stat().st_size, multiview=report,
+            )
+        colored_box(folder / "raw.glb")
+        return finish_mesh(folder / "raw.glb", folder / "model.glb", config.max_model, False).model_copy(
+            update={"multiview": report},
+        )
+
+    home = tmp_path / "hunyuan"
+    (home / "venv/bin").mkdir(parents=True)
+    (home / "venv/bin/python").touch()
+    (home / "Hunyuan3D-2").mkdir()
+    config = Settings(data=tmp_path / "data", hunyuan_home=home)
+    uploads = {view: (f"{view}.jpg", photo(), "image/jpeg") for view in ("front", "back", "top")}
+    with TestClient(create_app(config, runner)) as client:
+        source = client.post("/v1/views", files=uploads).json()["job_id"]
+        original = terminal(client, source)["model_id"]
+        original_glb = client.get(f"/v1/models/{original}/glb").content
+        endpoint = f"/v1/models/{original}/texture/views"
+        assert client.post(endpoint, files={"front": uploads["front"]}).status_code == 422
+        draft = client.post(endpoint, files=uploads).json()["job_id"]
+        completed = terminal(client, draft)
+        assert completed["status"] == "succeeded" and completed["model_id"] is None
+        preview = f"/v1/jobs/{draft}/texture"
+        assert [m["id"] for m in client.get("/v1/models").json()["models"]] == [original]
+        assert client.get(f"/v1/models/{draft}/glb").status_code == 404
+        assert client.get(f"{preview}/glb").content == original_glb
+        owner_cookie = dict(client.cookies)
+        client.cookies.clear()
+        assert client.get(f"{preview}/glb").status_code == 404
+        assert client.post(f"{preview}/save").status_code == 404
+        client.cookies.update(owner_cookie)
+    with TestClient(create_app(config, runner), cookies=owner_cookie) as client:
+        assert client.get(f"{preview}/glb").status_code == 200
+        assert client.post(f"{preview}/save").json()["id"] == draft
+        assert client.post(f"{preview}/save").json()["id"] == draft
+        assert client.get(f"{preview}/glb").status_code == 404
+        assert client.get(f"/v1/models/{original}/glb").content == original_glb
+        assert client.get(f"/v1/models/{draft}/glb").content == original_glb
+        another = client.post(endpoint, files=uploads).json()["job_id"]
+        assert terminal(client, another)["status"] == "succeeded"
+        assert client.delete(f"/v1/jobs/{another}/texture").status_code == 204
+        assert client.post(f"/v1/jobs/{another}/texture/save").status_code == 404
+
+
+def test_exact_triangle_comparison_is_independent_of_export_order() -> None:
+    mesh = trimesh.creation.box()
+    reordered = trimesh.Trimesh(mesh.vertices, np.roll(mesh.faces[::-1], 1, axis=1), process=False)
+    flipped = trimesh.Trimesh(mesh.vertices, mesh.faces[:, ::-1], process=False)
+    assert np.array_equal(triangle_coordinates(mesh), triangle_coordinates(reordered))
+    assert not np.array_equal(triangle_coordinates(mesh), triangle_coordinates(flipped))
 
 
 def test_phone_link_sends_six_photos_to_the_desktop_session(tmp_path: Path) -> None:

@@ -153,13 +153,15 @@ def _depth_buffer(view: _Camera, projected: np.ndarray, faces: np.ndarray) -> np
     return depth
 
 
-def _surface_atlas(mesh: trimesh.Trimesh, size: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """For every texel a triangle covers: rows, cols, 3D position and face normal."""
+def _surface_atlas(
+    mesh: trimesh.Trimesh, size: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """For every texel a triangle covers: rows, cols, 3D position, face normal and face index."""
     coords = np.asarray(mesh.visual.uv)  # type: ignore[union-attr]
     uv = np.stack([coords[:, 0] * size, (1 - coords[:, 1]) * size], axis=-1)
     rows, cols, which, weights = _rasterize(uv[mesh.faces], size, 0.02)
     points = np.einsum("nk,nkd->nd", weights, mesh.vertices[mesh.faces[which]])
-    return rows, cols, points, mesh.face_normals[which]
+    return rows, cols, points, mesh.face_normals[which], which
 
 
 def _identity(rgb: np.ndarray) -> np.ndarray:
@@ -254,7 +256,7 @@ def refine(
 
     projected = view.project(mesh.vertices)
     depth = _depth_buffer(view, projected, mesh.faces)
-    rows, cols, points, normals = _surface_atlas(mesh, size)
+    rows, cols, points, normals, _ = _surface_atlas(mesh, size)
     seen = view.project(points)
     px = np.clip(seen[:, 0].astype(int), 0, view.size - 1)
     py = np.clip(seen[:, 1].astype(int), 0, view.size - 1)

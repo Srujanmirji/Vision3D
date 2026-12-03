@@ -12,14 +12,14 @@ import time
 
 sys.path.insert(0, os.environ["HUNYUAN_CODE"])
 
-import torch  # noqa: E402
-from hy3dgen.shapegen import (  # noqa: E402
+import torch
+from hy3dgen.shapegen import (
     DegenerateFaceRemover,
     FaceReducer,
     FloaterRemover,
     Hunyuan3DDiTFlowMatchingPipeline,
 )
-from PIL import Image  # noqa: E402
+from PIL import Image
 
 STEPS = 30
 OCTREE_RESOLUTION = 256

@@ -12,7 +12,7 @@ from typing import Any
 
 from .config import Settings
 from .fidelity import PhotoCamera
-from .schemas import Job, MeshInfo, Model
+from .schemas import Annotation, Job, MeshInfo, Model
 
 CAPTURE_TTL = 600  # seconds a phone-capture QR stays usable
 CAPTURE_GRACE = 600  # keep used rows a little longer so the desktop can still read the job ID
@@ -59,8 +59,17 @@ class Storage:
             CREATE TABLE IF NOT EXISTS placements (
                 model_id TEXT PRIMARY KEY REFERENCES models(id) ON DELETE CASCADE, data TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS texture_drafts (
+                job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+                name TEXT NOT NULL, info TEXT NOT NULL, placement TEXT
+            );
             CREATE TABLE IF NOT EXISTS captures (
                 hash TEXT PRIMARY KEY, owner TEXT NOT NULL, expires REAL NOT NULL, job_id TEXT
+            );
+            CREATE TABLE IF NOT EXISTS model_meta (
+                model_id TEXT PRIMARY KEY REFERENCES models(id) ON DELETE CASCADE,
+                tags TEXT NOT NULL DEFAULT '[]',
+                annotations TEXT NOT NULL DEFAULT '[]'
             );
             CREATE INDEX IF NOT EXISTS jobs_owner_created ON jobs(owner, created);
             CREATE INDEX IF NOT EXISTS models_owner_created ON models(owner, created);
@@ -88,7 +97,7 @@ class Storage:
         if self.work.exists():
             shutil.rmtree(self.work)
         self.work.mkdir(mode=0o700)
-        known = {row["id"] for row in self.db.execute("SELECT id FROM models")}
+        known = {row[0] for row in self.db.execute("SELECT id FROM models UNION SELECT job_id FROM texture_drafts")}
         for file in self.models.iterdir():
             if file.name.split(".")[0] not in known:
                 file.unlink()
@@ -97,6 +106,10 @@ class Storage:
         now = time.time() if now is None else now
         cutoff = now - self.config.retention_days * 86400
         with self.db:
+            drafts = self.db.execute(
+                "DELETE FROM texture_drafts WHERE job_id IN (SELECT id FROM jobs WHERE updated < ? OR created < ?) "
+                "RETURNING job_id", (now - 86400, cutoff),
+            ).fetchall()
             self.db.execute(
                 "DELETE FROM jobs WHERE created < ? AND status NOT IN ('queued','processing')", (cutoff,)
             )
@@ -107,6 +120,8 @@ class Storage:
             self.db.execute("DELETE FROM captures WHERE expires <= ?", (now - CAPTURE_GRACE,))
         for row in models:
             self.remove_files(row["id"])
+        for row in drafts:
+            self.remove_files(row["job_id"])
 
     def close(self) -> None:
         self.db.close()
@@ -227,6 +242,65 @@ class Storage:
         row = self.db.execute("SELECT info FROM models WHERE id=?", (key,)).fetchone()
         return MeshInfo.model_validate_json(row["info"])
 
+    def placement_snapshot(self, key: str) -> str | None:
+        row = self.db.execute("SELECT data FROM placements WHERE model_id=?", (key,)).fetchone()
+        return str(row["data"]) if row else None
+
+    def publish_texture_draft(self, job: str, info: MeshInfo, folder: Path) -> None:
+        name = (folder.parent / "name.txt").read_text()
+        placed = folder / "model.placed.glb"
+        placement = folder.parent / "placement.json"
+        placement_data = placement.read_text() if placed.is_file() else None
+        try:
+            (folder / "model.glb").replace(self.path(job))
+            if placed.is_file():
+                placed.replace(self.placed_path(job))
+            with self.db:
+                changed = self.db.execute(
+                    "UPDATE jobs SET status='succeeded',stage='complete',updated=? "
+                    "WHERE id=? AND status='processing'", (time.time(), job),
+                )
+                if changed.rowcount != 1:
+                    raise RuntimeError("Job is no longer active")
+                self.db.execute(
+                    "INSERT INTO texture_drafts VALUES(?,?,?,?)",
+                    (job, name, info.model_dump_json(), placement_data),
+                )
+        except BaseException:
+            self.remove_files(job)
+            raise
+
+    def has_texture_draft(self, job: str, owner: str) -> bool:
+        return self.db.execute(
+            "SELECT 1 FROM texture_drafts JOIN jobs ON job_id=id WHERE job_id=? AND owner=?", (job, owner)
+        ).fetchone() is not None
+
+    def save_texture_draft(self, job: str, owner: str) -> Model | None:
+        with self.db:
+            draft = self.db.execute(
+                "SELECT d.*, j.provider FROM texture_drafts d JOIN jobs j ON d.job_id=j.id "
+                "WHERE d.job_id=? AND j.owner=?", (job, owner),
+            ).fetchone()
+            if draft:
+                self.db.execute(
+                    "INSERT INTO models VALUES(?,?,?,?,?,?)",
+                    (job, owner, draft["name"], draft["provider"], draft["info"], time.time()),
+                )
+                if draft["placement"]:
+                    self.db.execute("INSERT INTO placements VALUES(?,?)", (job, draft["placement"]))
+                self.db.execute("UPDATE jobs SET model_id=? WHERE id=?", (job, job))
+                self.db.execute("DELETE FROM texture_drafts WHERE job_id=?", (job,))
+        return self.model(job, owner)
+
+    def discard_texture_draft(self, job: str, owner: str) -> None:
+        with self.db:
+            removed = self.db.execute(
+                "DELETE FROM texture_drafts WHERE job_id=? AND job_id IN (SELECT id FROM jobs WHERE owner=?)",
+                (job, owner),
+            )
+        if removed.rowcount:
+            self.remove_files(job)
+
     def save_placement(self, key: str, data: dict[str, Any]) -> None:
         with self.db:
             if data["placement"] is None:
@@ -255,6 +329,13 @@ class Storage:
             }
             if placed["photo_camera"]:
                 info["photo_camera"] = PhotoCamera.model_validate(placed["photo_camera"])
+        meta = self.db.execute(
+            "SELECT tags, annotations FROM model_meta WHERE model_id=?", (row["id"],)
+        ).fetchone()
+        tags: list[str] = json.loads(meta["tags"]) if meta else []
+        annotations: list[Annotation] = (
+            [Annotation.model_validate(item) for item in json.loads(meta["annotations"])] if meta else []
+        )
         has_photo = self.photo_path(row["id"]).is_file()
         return Model(
             **info,
@@ -265,7 +346,39 @@ class Storage:
             provider=row["provider"],
             created_at=utc(row["created"]),
             glb_url=f"{self.config.base}/v1/models/{row['id']}/glb",
+            tags=tags,
+            annotations=annotations,
         )
+
+    def update_model(
+        self, key: str, owner: str, *, name: str | None = None, tags: list[str] | None = None
+    ) -> Model | None:
+        row = self.db.execute("SELECT 1 FROM models WHERE id=? AND owner=?", (key, owner)).fetchone()
+        if not row:
+            return None
+        with self.db:
+            if name is not None:
+                self.db.execute("UPDATE models SET name=? WHERE id=? AND owner=?", (name, key, owner))
+            if tags is not None:
+                self.db.execute(
+                    "INSERT INTO model_meta(model_id, tags) VALUES(?, ?) "
+                    "ON CONFLICT(model_id) DO UPDATE SET tags=excluded.tags",
+                    (key, json.dumps(tags)),
+                )
+        return self.model(key, owner)
+
+    def save_annotations(self, key: str, owner: str, annotations: list[Annotation]) -> Model | None:
+        row = self.db.execute("SELECT 1 FROM models WHERE id=? AND owner=?", (key, owner)).fetchone()
+        if not row:
+            return None
+        payload = json.dumps([item.model_dump() for item in annotations])
+        with self.db:
+            self.db.execute(
+                "INSERT INTO model_meta(model_id, annotations) VALUES(?, ?) "
+                "ON CONFLICT(model_id) DO UPDATE SET annotations=excluded.annotations",
+                (key, payload),
+            )
+        return self.model(key, owner)
 
     def model(self, key: str, owner: str) -> Model | None:
         row = self.db.execute("SELECT * FROM models WHERE id=? AND owner=?", (key, owner)).fetchone()

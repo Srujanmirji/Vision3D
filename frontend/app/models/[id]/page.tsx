@@ -10,12 +10,16 @@ import {
   ExternalLink,
   Grid3x3,
   Hand,
+  MapPin,
   Maximize2,
   Minimize2,
   Orbit,
+  Pencil,
   Play,
+  Ruler,
   Smartphone,
   SunMedium,
+  Tag,
   Trash2,
   ZoomIn,
   ZoomOut,
@@ -24,6 +28,8 @@ import { AppShell } from "@/components/sidebar/AppShell";
 import { QrArDialog } from "@/components/ar-dialog/QrArDialog";
 import { ExportDialog } from "@/components/export-dialog/ExportDialog";
 import { InteractiveModelCanvas } from "@/components/viewer/InteractiveModelCanvas";
+import { ModelMetaDialog } from "@/components/viewer/ModelMetaDialog";
+import { RebuildTexture } from "@/components/viewer/RebuildTexture";
 import {
   CAMERA_PRESETS,
   DEFAULT_FOV_DEG,
@@ -36,6 +42,7 @@ import {
   type LightingPreset,
   type RenderMode,
   type RuntimeMeshMetadata,
+  type SurfaceHit,
 } from "@/components/viewer/viewerTypes";
 import {
   AlertBanner,
@@ -53,8 +60,11 @@ import {
   formatAppearanceLabel,
   formatUserError,
   getModel,
+  saveModelAnnotations,
+  type Annotation,
   type ApiErrorPayload,
   type ModelAsset,
+  type Vec3,
 } from "@/lib/api";
 import { loadViewerPreferences } from "@/lib/preferences";
 import { SAMPLE_MODEL } from "@/lib/sample";
@@ -76,6 +86,7 @@ export default function ModelDetailPage({ params }: ModelDetailPageProps) {
   const stageRef = useRef<HTMLElement>(null);
 
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
+  const [canRebuildTexture, setCanRebuildTexture] = useState(false);
   const [model, setModel] = useState<ModelAsset | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiErrorPayload | null>(null);
@@ -101,8 +112,13 @@ export default function ModelDetailPage({ params }: ModelDetailPageProps) {
 
   const [arOpen, setArOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [metaOpen, setMetaOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [rulerPoints, setRulerPoints] = useState<[Vec3, Vec3 | null] | null>(null);
+  const [pendingPin, setPendingPin] = useState<SurfaceHit | null>(null);
+  const [pinLabel, setPinLabel] = useState("");
+  const [pinBusy, setPinBusy] = useState(false);
 
   useEffect(() => {
     setAutoRotate(loadViewerPreferences().defaultAutoRotate);
@@ -124,7 +140,10 @@ export default function ModelDetailPage({ params }: ModelDetailPageProps) {
     setPresetVersion((v) => v + 1);
 
     checkHealth()
-      .then(() => setBackendOnline(true))
+      .then((health) => {
+        setBackendOnline(true);
+        setCanRebuildTexture(health.rebuild_texture === true);
+      })
       .catch(() => setBackendOnline(false));
 
     if (id === "sample" || id === SAMPLE_MODEL.id) {
@@ -190,6 +209,59 @@ export default function ModelDetailPage({ params }: ModelDetailPageProps) {
     }));
   }, []);
 
+  const handleSurfacePick = useCallback(
+    (hit: SurfaceHit) => {
+      if (interactionMode === "ruler") {
+        setRulerPoints((prev) =>
+          !prev || prev[1] !== null ? [hit.position, null] : [prev[0], hit.position],
+        );
+      } else if (interactionMode === "pin") {
+        setPendingPin(hit);
+        setPinLabel("");
+      }
+    },
+    [interactionMode],
+  );
+
+  const handleSavePin = async () => {
+    if (!model || model.is_sample || !pendingPin) return;
+    const cleaned = pinLabel.trim();
+    if (!cleaned) return;
+    setPinBusy(true);
+    try {
+      const next: Annotation[] = [
+        ...(model.annotations ?? []),
+        {
+          id: `pin-${Date.now().toString(36)}`,
+          position: pendingPin.position,
+          normal: pendingPin.normal,
+          label: cleaned,
+        },
+      ];
+      setModel(await saveModelAnnotations(model.id, next));
+      setPendingPin(null);
+      setPinLabel("");
+      setInteractionMode("orbit");
+    } catch (err) {
+      setError(formatUserError(err));
+    } finally {
+      setPinBusy(false);
+    }
+  };
+
+  const handleDeletePin = async (pinId: string) => {
+    if (!model || model.is_sample) return;
+    setPinBusy(true);
+    try {
+      const next = (model.annotations ?? []).filter((item) => item.id !== pinId);
+      setModel(await saveModelAnnotations(model.id, next));
+    } catch (err) {
+      setError(formatUserError(err));
+    } finally {
+      setPinBusy(false);
+    }
+  };
+
   const appearanceLabel = formatAppearanceLabel(model?.appearance);
   const triangles = model?.triangles ?? runtimeStats?.triangles;
   const vertices = model?.vertices ?? runtimeStats?.vertices;
@@ -239,6 +311,16 @@ export default function ModelDetailPage({ params }: ModelDetailPageProps) {
                 <ExternalLink className="h-3.5 w-3.5 text-copper" />
                 Open in Studio
               </Link>
+              {!model.is_sample ? (
+                <Button
+                  variant="secondary"
+                  size="md"
+                  onClick={() => setMetaOpen(true)}
+                >
+                  <Pencil className="h-3.5 w-3.5 text-copper" />
+                  Rename &amp; Tag
+                </Button>
+              ) : null}
               <Button
                 variant="secondary"
                 size="md"
@@ -394,6 +476,44 @@ export default function ModelDetailPage({ params }: ModelDetailPageProps) {
                       </Button>
                     )}
                   </Tooltip>
+                  <Tooltip content="3D surface ruler (click 2 points)">
+                    {(tip) => (
+                      <Button
+                        variant="icon"
+                        size="md"
+                        active={interactionMode === "ruler"}
+                        disabled={renderMode !== "textured"}
+                        aria-pressed={interactionMode === "ruler"}
+                        aria-label="3D surface ruler"
+                        onClick={() =>
+                          setInteractionMode((prev) => (prev === "ruler" ? "orbit" : "ruler"))
+                        }
+                        {...tip}
+                      >
+                        <Ruler className="h-[17px] w-[17px]" strokeWidth={1.75} />
+                      </Button>
+                    )}
+                  </Tooltip>
+                  {!model.is_sample ? (
+                    <Tooltip content="Drop 3D annotation pin">
+                      {(tip) => (
+                        <Button
+                          variant="icon"
+                          size="md"
+                          active={interactionMode === "pin"}
+                          disabled={renderMode !== "textured"}
+                          aria-pressed={interactionMode === "pin"}
+                          aria-label="Drop 3D annotation pin"
+                          onClick={() =>
+                            setInteractionMode((prev) => (prev === "pin" ? "orbit" : "pin"))
+                          }
+                          {...tip}
+                        >
+                          <MapPin className="h-[17px] w-[17px]" strokeWidth={1.75} />
+                        </Button>
+                      )}
+                    </Tooltip>
+                  ) : null}
                   <Tooltip content="Zoom in">
                     {(tip) => (
                       <Button
@@ -493,7 +613,55 @@ export default function ModelDetailPage({ params }: ModelDetailPageProps) {
                     shadows={shadows}
                     onMetadataLoaded={handleMetadataLoaded}
                     onRenderModeFallback={() => setRenderMode("textured")}
+                    rulerPoints={rulerPoints}
+                    rulerCalibration={{
+                      measured: model.measured_dimensions_m ?? null,
+                      measuredAxes: model.measured_axes ?? [],
+                      unit: model.placement?.unit ?? "cm",
+                    }}
+                    annotations={model.annotations ?? []}
+                    onSurfacePick={handleSurfacePick}
+                    onDeleteAnnotation={
+                      !model.is_sample
+                        ? (pinId) => void handleDeletePin(pinId)
+                        : undefined
+                    }
                   />
+                  {pendingPin ? (
+                    <div className="v3d-glass absolute bottom-3 left-1/2 z-20 flex w-[min(90%,360px)] -translate-x-1/2 flex-col gap-2 rounded-[10px] border border-copper/60 bg-panel/95 p-3 shadow-lg">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-ink-primary">
+                          New 3D Annotation Pin
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setPendingPin(null)}
+                          className="text-xs text-ink-secondary hover:text-ink-primary"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          maxLength={120}
+                          placeholder="Describe this feature…"
+                          value={pinLabel}
+                          disabled={pinBusy}
+                          onChange={(e) => setPinLabel(e.target.value)}
+                          className="min-h-[36px] flex-1 rounded-[8px] border border-border-subtle bg-obsidian px-2.5 text-xs text-ink-primary focus:border-copper focus:outline-none"
+                        />
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          loading={pinBusy}
+                          onClick={() => void handleSavePin()}
+                        >
+                          Save Pin
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
@@ -713,6 +881,19 @@ export default function ModelDetailPage({ params }: ModelDetailPageProps) {
                     </dd>
                   </div>
                 </dl>
+                {(model.tags ?? []).length > 0 ? (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {(model.tags ?? []).map((tag) => (
+                      <span
+                        key={tag}
+                        className="inline-flex items-center gap-1 rounded-full border border-copper/45 bg-copper/12 px-2.5 py-0.5 text-[11px] font-medium text-copper"
+                      >
+                        <Tag className="h-3 w-3" />
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
               </div>
 
               <AlertBanner tone="info">
@@ -722,7 +903,10 @@ export default function ModelDetailPage({ params }: ModelDetailPageProps) {
               </AlertBanner>
 
               {!model.is_sample ? (
-                <div className="mt-auto pt-3 border-t border-border-subtle/80">
+                <div className="mt-auto flex flex-col gap-2 pt-3 border-t border-border-subtle/80">
+                  {canRebuildTexture && model.multiview && (
+                    <RebuildTexture key={model.id} model={model} onSaved={(savedId) => router.push(`/models/${savedId}`)} />
+                  )}
                   <Button
                     variant="ghost"
                     size="md"
@@ -748,6 +932,13 @@ export default function ModelDetailPage({ params }: ModelDetailPageProps) {
         open={exportOpen}
         onClose={() => setExportOpen(false)}
         model={model}
+        stageElement={stageRef.current}
+      />
+      <ModelMetaDialog
+        open={metaOpen}
+        model={model}
+        onClose={() => setMetaOpen(false)}
+        onSaved={(updated) => setModel(updated)}
       />
 
       <Dialog

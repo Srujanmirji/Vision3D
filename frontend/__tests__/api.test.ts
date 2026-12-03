@@ -11,6 +11,7 @@ import {
   listModels,
   pollJobUntilDone,
   previewForeground,
+  sendViewsCapture,
   Vision3DApiError,
 } from "@/lib/api";
 
@@ -99,6 +100,64 @@ describe("API URL helpers and error handling", () => {
     const form = fetch.mock.calls[1]?.[1]?.body as FormData;
     expect(form.get("image")).toBe(photo);
     expect(form.get("foreground_mask")).toMatchObject({ name: "foreground.png", type: "image/png" });
+  });
+
+  describe("phone multi-view uploads", () => {
+    const front = new File(["front"], "front.jpg", { type: "image/jpeg" });
+    const back = new File(["back"], "back.jpg", { type: "image/jpeg" });
+    const received = { expires_at: "2026-12-03T00:00:00Z", received: true };
+    const open = { ...received, received: false };
+    const capturePath = "/api/v1/captures/phone-code";
+
+    it("reports an accepted upload when the POST response was lost", async () => {
+      const fetch = vi.spyOn(globalThis, "fetch")
+        .mockRejectedValueOnce(new TypeError("Connection interrupted"))
+        .mockResolvedValueOnce(Response.json(received));
+
+      await expect(sendViewsCapture("phone-code", { front, back })).resolves.toEqual(received);
+      expect(fetch.mock.calls.map(([url, init]) => [url, init?.method, init?.credentials])).toEqual([
+        [capturePath + "/views", "POST", "omit"],
+        [capturePath, "GET", "omit"],
+      ]);
+    });
+
+    it("resends the prepared views once when the capture is still open", async () => {
+      const fetch = vi.spyOn(globalThis, "fetch")
+        .mockRejectedValueOnce(new TypeError("Connection interrupted"))
+        .mockResolvedValueOnce(Response.json(open))
+        .mockResolvedValueOnce(Response.json(received, { status: 202 }));
+
+      await expect(sendViewsCapture("phone-code", { front, back })).resolves.toEqual(received);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      const firstBody = fetch.mock.calls[0]?.[1]?.body as FormData;
+      expect(firstBody.get("front")).toEqual(front);
+      expect(firstBody.get("back")).toEqual(back);
+      expect(fetch.mock.calls[2]?.[1]?.body).toBe(firstBody);
+    });
+
+    it("checks the receipt if the first upload completes just before the retry", async () => {
+      const fetch = vi.spyOn(globalThis, "fetch")
+        .mockRejectedValueOnce(new TypeError("Connection interrupted"))
+        .mockResolvedValueOnce(Response.json(open))
+        .mockResolvedValueOnce(Response.json({
+          error: { code: "CAPTURE_USED", message: "Photos were already sent with this link." },
+        }, { status: 409 }))
+        .mockResolvedValueOnce(Response.json(received));
+
+      await expect(sendViewsCapture("phone-code", { front, back })).resolves.toEqual(received);
+      expect(fetch.mock.calls.map(([, init]) => init?.method)).toEqual(["POST", "GET", "POST", "GET"]);
+    });
+
+    it("returns expiry from the receipt check without resending the photos", async () => {
+      const fetch = vi.spyOn(globalThis, "fetch")
+        .mockRejectedValueOnce(new TypeError("Connection interrupted"))
+        .mockResolvedValueOnce(Response.json({
+          error: { code: "EXPIRED", message: "Scan a new code on your computer." },
+        }, { status: 410 }));
+
+      await expect(sendViewsCapture("phone-code", { front, back })).rejects.toMatchObject({ code: "EXPIRED" });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("polls real states, recovers from a network interruption and preserves null progress", async () => {

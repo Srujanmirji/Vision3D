@@ -1,5 +1,58 @@
 # Reconstruction quality report
 
+## Texture-only rebuild on the Nivea bottle (30 November 2026)
+
+The browser uploaded four real side photos to an isolated local API and reached the comparison in 90.8 seconds. The original GLB was 2,551,744 bytes and the rebuilt GLB was 2,552,872 bytes. An independent comparison of the downloaded files matched the coordinates and winding of all 40,000 triangles. The four-photo rebuild still shows the cap seam because the side photos contain highlights.
+
+A separate, cap-only glare experiment used darker secondary observations where both cameras could see the surface. In the Unlit top render, adjacent-pixel brightness jumps above 16/255 fell from 397 to 84 within the sampled cap interior. The compared front label pixels matched. This measures seam contrast on one bottle. A true overhead photo and tests on other surfaces are pending. The app uses the existing general-purpose bake.
+
+## Detail-preserving mesh reduction (30 November 2026)
+
+The multiview shape worker now tries a crease-weighted reduction at the existing 40,000-triangle target. Sharp edges get higher collapse costs. The candidate must fit the dense mesh better at sharp features and pass checks for triangle budget, bounds, connected components, Euler number, watertightness and sampled whole-surface error. The worker retains the upstream Hunyuan reduction when the candidate fails a check. It skips reduction when the input is within budget. [PyMeshLab weighted simplification](https://pymeshlab.readthedocs.io/en/latest/filter_list.html#meshing-decimation-quadric-edge-collapse)
+
+### Same-budget comparison
+
+The worker was evaluated on three archived dense Hunyuan reconstructions generated from real photographs. Each case used Hunyuan's existing cleanup and the same dense input for both paths. Mean silhouette IoU came from 12 fixed views with the dense shape as the reference. Crease RMS measures distance from sharp-region points on that dense shape to the reduced surface, in model units.
+
+| Input | Dense triangles | Reduced triangles, both | Crease RMS before → after | Mean silhouette IoU before → after |
+|---|---:|---:|---:|---:|
+| Electronics | 341,993 | 39,999 | 0.0001588 → 0.0000675 | 0.99605 → 0.99611 |
+| Furniture | 258,328 | 40,000 | 0.1223880 → 0.0000365 | 0.86821 → 0.99693 |
+| Shoe | 244,736 | 40,000 | 0.0097906 → 0.0000377 | 0.97689 → 0.99771 |
+
+The worker selected the detail candidate for all three. All six exported meshes rendered through the six-view helper. The existing reducer distorted the seat and legs of the archived chair. The selected result retained them. On electronics, the independent whole-surface RMS moved from 0.0001034 to 0.0001111 while crease error decreased. The complete reducer selection took about 2.6–3.8 seconds per archived mesh on this Mac. A synthetic ring retained its opening and watertightness from 3,072 to 600 triangles.
+
+The large chair and shoe gains compare the existing worker path, which passes through PLY, with the new array-based candidate. A separate controlled comparison of unweighted and weighted array-based reductions on duplicate-cleaned versions of those same archives reduced crease RMS by **50–58%** across the three inputs, with small and mixed silhouette changes. This separates the crease weighting effect from the larger differences in the end-to-end reduction path.
+
+These measurements assess how much of an already reconstructed dense mesh survives reduction. Accuracy against a measured real object and the effect on fresh capture-to-GLB jobs remain open.
+
+## Patch-based multiview texture bake (30 November 2026)
+
+The bake now chooses a primary camera for each surface patch, using visibility, facing angle and fitted pixel density. Adjacent mesh faces can use the same camera when their source scores nearly tie. At a texel, a second observation contributes only when its corrected colour agrees with the primary one. Top and Bottom are limited to the corresponding near-horizontal faces. Side-photo colour is matched in linear RGB using bounded channel gains from reliable overlapping points, anchored to Front. Flat, inconsistent and disconnected overlap leaves the corresponding view uncorrected. The existing outline fitting, Hunyuan shape, texture size and public model contract are retained.
+
+### Fixed-mesh comparison
+
+Five archived synthetic multiview sets from `verification/quality/fourview/<case>/views` were baked with the baseline from `3bdf6e9` and the revised bake. Each pair used the same shape and the same four images. The sneaker and suitcase used their retained Hunyuan shapes. The chair, robot and radio used their retained hybrid meshes. Geometry, face ordering and coverage matched for each before/after pair. All ten GLBs passed the production finish step and rendered through `verification/quality/views.mjs` in Unlit mode.
+
+The colour metric is mean CIE76 difference from the supplied view on visible regions facing the camera with a cosine greater than 0.75. It measures agreement with the supplied rendered photos. The physical photo comparison and held-out shape checks are pending.
+
+| Fixture | Surface samples | Mean ΔE76 before → after | Bake seconds before → after | Coverage |
+|---|---:|---:|---:|---:|
+| Sneaker | 8,684 | 2.373 → 0.389 | 16.11 → 16.18 | 59.0% |
+| Chair | 11,899 | 0.477 → 0.225 | 12.82 → 13.17 | 92.2% |
+| Toy robot | 10,702 | 0.774 → 0.294 | 10.77 → 11.17 | 90.7% |
+| Radio | 12,268 | 0.473 → 0.345 | 15.67 → 17.58 | 80.4% |
+| Suitcase | 13,912 | 0.578 → 0.234 | 15.14 → 15.28 | 87.1% |
+
+On the controlled bottle fixture, an intentionally wrong-coloured Bottom photo had outline IoU **1.00**. The prior bake produced **32.93** mean ΔE76 across 128 side bevel samples. The revised bake measured **0.00** on those samples and preserved the expected Bottom colour at all 64 sampled underside triangles. Separate tests verify that a displaced high-contrast observation contributes no colour to a clear primary letter, small compatible colour differences still blend, and a known exposure and white-balance shift is recovered within the configured bounds.
+
+```sh
+cd backend
+../.venv/bin/python -m pytest -q tests/test_texture_blend.py tests/test_multiview.py
+```
+
+The real-photo comparison needs the original photos from the bottle or equivalent named views from another object. The next camera and geometry phases need matching reference views so they can be evaluated separately from the bake. Material, image resolution and camera-fitting changes were outside this pass.
+
 ## Four-photo alignment, fill and viewer lighting (29 November 2026)
 
 ### Alignment and unseen surfaces

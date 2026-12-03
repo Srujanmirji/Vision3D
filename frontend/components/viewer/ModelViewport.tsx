@@ -8,11 +8,13 @@ import {
   Download,
   Grid3x3,
   Hand,
+  MapPin,
   Maximize2,
   Minimize2,
   Orbit,
   Play,
   RefreshCw,
+  Ruler,
   Smartphone,
   SunMedium,
   Upload,
@@ -24,10 +26,14 @@ import Link from "next/link";
 import {
   fetchModelPhoto,
   formatAppearanceLabel,
+  formatUserError,
   jobStageLabel,
+  saveModelAnnotations,
+  type Annotation,
   type ApiErrorPayload,
   type JobStatusResponse,
   type ModelAsset,
+  type Vec3,
 } from "@/lib/api";
 import type { ValidatedImageInfo } from "@/lib/validation";
 import { formatBytes } from "@/lib/validation";
@@ -58,6 +64,7 @@ import {
   type LightingPreset,
   type RenderMode,
   type RuntimeMeshMetadata,
+  type SurfaceHit,
 } from "./viewerTypes";
 
 export type WorkspaceStage =
@@ -142,6 +149,11 @@ export function ModelViewport({
   const [runtimeStats, setRuntimeStats] = useState<RuntimeMeshMetadata | null>(
     null
   );
+  const [rulerPoints, setRulerPoints] = useState<[Vec3, Vec3 | null] | null>(null);
+  const [pendingPin, setPendingPin] = useState<SurfaceHit | null>(null);
+  const [pinLabel, setPinLabel] = useState("");
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
 
   // Reset per-model camera & inspected runtime stats cleanly on model switch
   useEffect(() => {
@@ -150,6 +162,10 @@ export function ModelViewport({
     setFov(DEFAULT_FOV_DEG);
     setCompareOpen(false);
     setCompareSourceView("original");
+    setRulerPoints(null);
+    setPendingPin(null);
+    setPinLabel("");
+    setPinError(null);
     setPresetVersion((v) => v + 1);
   }, [model?.id, model?.glb_url]);
 
@@ -248,6 +264,68 @@ export function ModelViewport({
       hasTextures: stats.hasTextures ?? prev?.hasTextures,
     }));
   }, []);
+
+  const handleSurfacePick = useCallback(
+    (hit: SurfaceHit) => {
+      if (interactionMode === "ruler") {
+        setRulerPoints((prev) => {
+          if (!prev || prev[1] !== null) return [hit.position, null];
+          return [prev[0], hit.position];
+        });
+      } else if (interactionMode === "pin") {
+        setPendingPin(hit);
+        setPinLabel("");
+        setPinError(null);
+      }
+    },
+    [interactionMode],
+  );
+
+  const handleSavePin = async () => {
+    if (!model || model.is_sample || !pendingPin) return;
+    const cleaned = pinLabel.trim();
+    if (!cleaned) {
+      setPinError("Enter a label for this 3D pin.");
+      return;
+    }
+    setPinBusy(true);
+    setPinError(null);
+    try {
+      const next: Annotation[] = [
+        ...(model.annotations ?? []),
+        {
+          id: `pin-${Date.now().toString(36)}`,
+          position: pendingPin.position,
+          normal: pendingPin.normal,
+          label: cleaned,
+        },
+      ];
+      const updated = await saveModelAnnotations(model.id, next);
+      onModelChange?.(updated);
+      setPendingPin(null);
+      setPinLabel("");
+      setInteractionMode("orbit");
+    } catch (err) {
+      setPinError(formatUserError(err).message);
+    } finally {
+      setPinBusy(false);
+    }
+  };
+
+  const handleDeletePin = async (pinId: string) => {
+    if (!model || model.is_sample) return;
+    setPinBusy(true);
+    setPinError(null);
+    try {
+      const next = (model.annotations ?? []).filter((item) => item.id !== pinId);
+      const updated = await saveModelAnnotations(model.id, next);
+      onModelChange?.(updated);
+    } catch (err) {
+      setPinError(formatUserError(err).message);
+    } finally {
+      setPinBusy(false);
+    }
+  };
 
   const hasModel = stage === "result" && Boolean(model);
   const canCompare = Boolean(
@@ -414,6 +492,46 @@ export function ModelViewport({
               </Button>
             )}
           </Tooltip>
+
+          <Tooltip content="3D surface ruler (click 2 points)">
+            {(tip) => (
+              <Button
+                variant="icon"
+                size="md"
+                active={interactionMode === "ruler" && hasModel}
+                disabled={!hasModel || renderMode !== "textured"}
+                aria-pressed={interactionMode === "ruler"}
+                aria-label="3D surface ruler"
+                onClick={() =>
+                  setInteractionMode((prev) => (prev === "ruler" ? "orbit" : "ruler"))
+                }
+                {...tip}
+              >
+                <Ruler className="h-[17px] w-[17px]" strokeWidth={1.75} />
+              </Button>
+            )}
+          </Tooltip>
+
+          {model && !model.is_sample ? (
+            <Tooltip content="Drop 3D annotation pin">
+              {(tip) => (
+                <Button
+                  variant="icon"
+                  size="md"
+                  active={interactionMode === "pin" && hasModel}
+                  disabled={!hasModel || renderMode !== "textured"}
+                  aria-pressed={interactionMode === "pin"}
+                  aria-label="Drop 3D annotation pin"
+                  onClick={() =>
+                    setInteractionMode((prev) => (prev === "pin" ? "orbit" : "pin"))
+                  }
+                  {...tip}
+                >
+                  <MapPin className="h-[17px] w-[17px]" strokeWidth={1.75} />
+                </Button>
+              )}
+            </Tooltip>
+          ) : null}
 
           <Tooltip content="Zoom in">
             {(tip) => (
@@ -753,6 +871,23 @@ export function ModelViewport({
                         }
                       : null
                   }
+                  rulerPoints={rulerPoints}
+                  rulerCalibration={
+                    model
+                      ? {
+                          measured: model.measured_dimensions_m ?? null,
+                          measuredAxes: model.measured_axes ?? [],
+                          unit: model.placement?.unit ?? "cm",
+                        }
+                      : null
+                  }
+                  annotations={model.annotations ?? []}
+                  onSurfacePick={handleSurfacePick}
+                  onDeleteAnnotation={
+                    !model.is_sample && onModelChange
+                      ? (pinId) => void handleDeletePin(pinId)
+                      : undefined
+                  }
                 />
 
                 {interactionMode === "pan" && (
@@ -760,6 +895,76 @@ export function ModelViewport({
                     Pan active · Drag to move camera target
                   </div>
                 )}
+
+                {interactionMode === "ruler" && (
+                  <div className="v3d-glass absolute top-2 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-[8px] border border-copper/50 px-3 py-1 text-[11px] text-ink-primary">
+                    <span>
+                      {!rulerPoints
+                        ? "Ruler: click first point on the 3D surface"
+                        : !rulerPoints[1]
+                        ? "Ruler: click second point to measure"
+                        : "Ruler active · Click surface for a new line"}
+                    </span>
+                    {rulerPoints ? (
+                      <button
+                        type="button"
+                        onClick={() => setRulerPoints(null)}
+                        className="font-medium text-copper hover:underline"
+                      >
+                        Clear
+                      </button>
+                    ) : null}
+                  </div>
+                )}
+
+                {interactionMode === "pin" && !pendingPin && (
+                  <div className="v3d-glass pointer-events-none absolute top-2 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-[8px] border border-copper/50 px-3 py-1 text-[11px] text-ink-primary">
+                    Annotation mode · Click anywhere on the 3D model to place a pin
+                  </div>
+                )}
+
+                {pendingPin ? (
+                  <div className="v3d-glass absolute bottom-3 left-1/2 z-20 flex w-[min(92%,380px)] -translate-x-1/2 flex-col gap-2 rounded-[10px] border border-copper/60 bg-panel/95 p-3 shadow-lg">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-ink-primary">
+                        New 3D Annotation Pin
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPendingPin(null)}
+                        className="text-xs text-ink-secondary hover:text-ink-primary"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        maxLength={120}
+                        placeholder="Describe this detail (e.g. Embossed seam)"
+                        value={pinLabel}
+                        disabled={pinBusy}
+                        onChange={(e) => setPinLabel(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleSavePin();
+                          }
+                        }}
+                        className="min-h-[36px] flex-1 rounded-[8px] border border-border-subtle bg-obsidian px-2.5 text-xs text-ink-primary focus:border-copper focus:outline-none"
+                      />
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        loading={pinBusy}
+                        onClick={() => void handleSavePin()}
+                      >
+                        Save Pin
+                      </Button>
+                    </div>
+                    {pinError ? <p className="text-[11px] text-red-300">{pinError}</p> : null}
+                  </div>
+                ) : null}
               </div>
 
               {compareOpen && canCompare ? (

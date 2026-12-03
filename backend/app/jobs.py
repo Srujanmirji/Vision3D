@@ -15,6 +15,7 @@ import trimesh
 from PIL import Image
 
 from .config import Settings
+from .delight import delight_pil
 from .fidelity import SF3D_CAMERA, compare
 from .hybrid import build as build_hybrid
 from .images import SOURCE_NAME
@@ -23,6 +24,7 @@ from .multiview import load_photos, texture_from_views
 from .placement import move_camera, write_placed
 from .pose import FLAT_LIMIT, canonical_pose, flatness
 from .providers import (
+    DELIGHT_MARKER,
     HUNYUAN_SCRIPT,
     LOCAL_MESH_RESOLUTION,
     LOCAL_SCRIPTS,
@@ -54,6 +56,7 @@ ERRORS = {
     "INTERRUPTED": "The backend shut down before generation finished.",
     "UNKNOWN_ERROR": "Generation failed because of an internal error.",
     "SHAPE_NOT_IMPROVED": "The better shape did not match your photo closely enough. Your original model is unchanged.",
+    "TEXTURE_NOT_MATCHED": "The front photo did not match the shape closely enough. Try a straight-on photo.",
 }
 
 
@@ -335,6 +338,8 @@ def project_photo(
         if base is None or getattr(textured.visual, "uv", None) is None:
             return None
         hires = framed_source(source, frame, cutout.width) or cutout.convert("RGB")
+        if (source.parent / DELIGHT_MARKER).is_file():
+            hires = delight_pil(hires)
         atlas, report = refine(textured, base, cutout, hires, SF3D_CAMERA)
         replace_base_colour(model, atlas)
         return report
@@ -458,9 +463,33 @@ async def improve_runner(
     return improved
 
 
+async def retexture_runner(
+    provider: Provider, folder: Path, config: Settings, stage: Callable[[str], None],
+) -> MeshInfo:
+    home = Path(provider.space)
+    views = folder.parent / "views"
+    await WARM.stop()
+    stage("provider_preprocessing")
+    await run_step(
+        [str(home / "venv/bin/python"), str(MULTIVIEW_SCRIPT), str(views), "--cutouts-only"],
+        hunyuan_env(home),
+    )
+    stage("rebuilding_texture")
+    env = {key: value for key, value in os.environ.items() if key != "HF_TOKEN"}
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+    await run_step(
+        [sys.executable, "-m", "app.retexture", str(folder), str(config.max_model)], env,
+    )
+    stage("validating")
+    if not (folder / "info.json").is_file():
+        raise Failure("TEXTURE_NOT_MATCHED", ERRORS["TEXTURE_NOT_MATCHED"], 422)
+    return MeshInfo.model_validate_json((folder / "info.json").read_text())
+
+
 def texture_views(folder: Path, views: Path, limit: int) -> MeshInfo:
     shape = trimesh.load_scene(folder / "shape.glb", file_type="glb", process=False).to_mesh()
-    built = texture_from_views(shape, load_photos(views))
+    delight = (folder.parent / DELIGHT_MARKER).is_file()
+    built = texture_from_views(shape, load_photos(views, delight=delight))
     if built is None:
         raise Failure(
             "INVALID_MODEL",
@@ -496,6 +525,8 @@ async def subprocess_runner(
         return await views_runner(provider, folder, remove, config, stage)
     if provider.kind == "improve":
         return await improve_runner(provider, folder, remove, config, stage)
+    if provider.kind == "retexture":
+        return await retexture_runner(provider, folder, config, stage)
     if provider.kind == "import":
         stage("validating")
         return await asyncio.to_thread(import_model, folder.parent / "upload.glb", folder / "model.glb", config.max_model)
@@ -608,7 +639,7 @@ class Jobs:
         return state
 
     def enqueue(self, key: str, owner: str, providers: tuple[Provider, ...], remove: bool) -> None:
-        if providers[0].kind not in ("round", "box", "scan", "import"):
+        if providers[0].kind not in ("round", "box", "scan", "import", "retexture"):
             self.ai_jobs.add(key)
         task = asyncio.create_task(self.run(key, owner, providers, remove))
         self.active[key] = task
@@ -664,7 +695,10 @@ class Jobs:
                 try:
                     async with asyncio.timeout(self.config.attempt_timeout):
                         info = await self.runner(provider, inside, remove, self.config, stage)
-                    self.store.publish(key, owner, provider.id, info, inside / "model.glb", inside / "photo.png")
+                    if provider.kind == "retexture":
+                        self.store.publish_texture_draft(key, info, inside)
+                    else:
+                        self.store.publish(key, owner, provider.id, info, inside / "model.glb", inside / "photo.png")
                     if key in self.ai_jobs:
                         self.last_ai_success = provider
                         self.last_ai_failed = False

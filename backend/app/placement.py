@@ -18,6 +18,15 @@ from .fidelity import PhotoCamera
 Axis = Literal["width", "height", "depth"]
 AXES: dict[Axis, int] = {"width": 0, "height": 1, "depth": 2}
 Unit = Literal["mm", "cm", "m", "in"]
+MaterialPreset = Literal["default", "matte", "plastic", "metal", "ceramic", "frosted_glass"]
+MATERIAL_FACTORS: dict[MaterialPreset, tuple[float, float, float]] = {
+    "default": (0.0, 1.0, 1.0),
+    "matte": (0.0, 0.92, 1.0),
+    "plastic": (0.0, 0.28, 1.0),
+    "ceramic": (0.04, 0.16, 1.0),
+    "metal": (0.85, 0.24, 1.0),
+    "frosted_glass": (0.0, 0.18, 0.68),
+}
 
 
 class Measurement(BaseModel):
@@ -36,6 +45,7 @@ class Placement(BaseModel):
     measurements: list[Measurement] = Field(default_factory=list, max_length=3)
     stretch: bool = False
     unit: Unit = "cm"
+    material: MaterialPreset = "default"
 
     @model_validator(mode="before")
     @classmethod
@@ -71,6 +81,7 @@ class Placement(BaseModel):
             and not self.on_floor
             and not self.measurements
             and self.unit == "cm"
+            and self.material == "default"
         )
 
     @property
@@ -121,7 +132,12 @@ def move_camera(camera: PhotoCamera, transform: np.ndarray) -> PhotoCamera:
     )
 
 
-def write_placed(source: Path, target: Path, transform: np.ndarray) -> None:
+def write_placed(
+    source: Path,
+    target: Path,
+    transform: np.ndarray,
+    material: MaterialPreset = "default",
+) -> None:
     """Copy a validated GLB, wrapping the scene's root nodes in one node that carries the transform."""
     raw = source.read_bytes()
     json_length = struct.unpack_from("<I", raw, 12)[0]
@@ -131,6 +147,21 @@ def write_placed(source: Path, target: Path, transform: np.ndarray) -> None:
     roots = data["scenes"][scene]["nodes"]
     data["nodes"].append({"name": "Vision3D placement", "matrix": transform.T.ravel().tolist(), "children": roots})
     data["scenes"][scene]["nodes"] = [len(data["nodes"]) - 1]
+    if material != "default":
+        metallic, roughness, alpha = MATERIAL_FACTORS[material]
+        materials = data.setdefault("materials", [{"pbrMetallicRoughness": {}}])
+        for entry in materials:
+            pbr = entry.setdefault("pbrMetallicRoughness", {})
+            pbr["metallicFactor"] = metallic
+            pbr["roughnessFactor"] = roughness
+            if alpha < 1.0:
+                base = list(pbr.get("baseColorFactor", [1.0, 1.0, 1.0, 1.0]))
+                while len(base) < 4:
+                    base.append(1.0)
+                base[3] = alpha
+                pbr["baseColorFactor"] = base[:4]
+                entry["alphaMode"] = "BLEND"
+                entry["doubleSided"] = True
     encoded = json.dumps(data, separators=(",", ":")).encode()
     encoded += b" " * (-len(encoded) % 4)
     header = struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(encoded) + len(binary))

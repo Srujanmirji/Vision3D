@@ -6,12 +6,13 @@ import {
   useEffect,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button, ErrorState, Spinner } from "@/components/ui";
 import type { ModelViewerElement } from "@/types/model-viewer";
-import type { MeasuredAxis, PhotoCamera, SizeUnit } from "@/lib/api";
+import type { Annotation, MeasuredAxis, PhotoCamera, SizeUnit, Vec3 } from "@/lib/api";
 import { formatLength, photoOrbit } from "@/lib/placement";
 import {
   MAX_FOV_DEG,
@@ -22,6 +23,7 @@ import {
   type LightingPreset,
   type RenderMode,
   type RuntimeMeshMetadata,
+  type SurfaceHit,
 } from "./viewerTypes";
 
 const ThreeWireframeCanvas = dynamic(
@@ -56,6 +58,16 @@ export interface InteractiveModelCanvasProps {
   onAzimuthReader?: (read: () => number | null) => void;
   /** Width, height and depth labels on the model; unmeasured models are labelled in model units. */
   dimensions?: DimensionOverlay | null;
+  /** Active 3D point-to-point surface ruler endpoints [A, B | null]. */
+  rulerPoints?: [Vec3, Vec3 | null] | null;
+  /** Calibration metadata used to format 3D ruler distances honestly. */
+  rulerCalibration?: DimensionOverlay | null;
+  /** Saved 3D surface annotation hotspot pins. */
+  annotations?: Annotation[];
+  /** Invoked when the user clicks on the 3D surface in `ruler` or `pin` interaction mode. */
+  onSurfacePick?: (hit: SurfaceHit) => void;
+  /** Optional owner callback to remove an annotation pin. */
+  onDeleteAnnotation?: (id: string) => void;
 }
 
 export interface DimensionOverlay {
@@ -108,7 +120,13 @@ export function InteractiveModelCanvas({
   photoOverlay = null,
   onAzimuthReader,
   dimensions = null,
+  rulerPoints = null,
+  rulerCalibration = null,
+  annotations = [],
+  onSurfacePick,
+  onDeleteAnnotation,
 }: InteractiveModelCanvasProps) {
+  const [activePinId, setActivePinId] = useState<string | null>(null);
   const viewerRef = useRef<ModelViewerElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   // Match Photo View renders in a square stage: the photo is square, and model-viewer applies the field
@@ -376,6 +394,46 @@ export function InteractiveModelCanvas({
     setLoadError(msg);
   }, []);
 
+  const handleSurfaceClick = useCallback(
+    (e: ReactMouseEvent<HTMLElement>) => {
+      if (
+        renderMode !== "textured" ||
+        (interactionMode !== "ruler" && interactionMode !== "pin") ||
+        !onSurfacePick
+      ) {
+        return;
+      }
+      const el = viewerRef.current;
+      if (!el?.positionAndNormalFromPoint) return;
+      const hit = el.positionAndNormalFromPoint(e.clientX, e.clientY);
+      if (!hit) return;
+      onSurfacePick({
+        position: [hit.position.x, hit.position.y, hit.position.z],
+        normal: [hit.normal.x, hit.normal.y, hit.normal.z],
+      });
+    },
+    [renderMode, interactionMode, onSurfacePick],
+  );
+
+  const rulerDistanceLabel = (() => {
+    if (!rulerPoints || !rulerPoints[1]) return null;
+    const [a, b] = rulerPoints;
+    const dist = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    if (rulerCalibration?.measured) {
+      return `${formatLength(dist, rulerCalibration.unit)} (calibrated)`;
+    }
+    return `${dist.toFixed(3)} units (not measured)`;
+  })();
+
+  const rulerMidpoint: Vec3 | null =
+    rulerPoints && rulerPoints[1]
+      ? [
+          (rulerPoints[0][0] + rulerPoints[1][0]) / 2,
+          (rulerPoints[0][1] + rulerPoints[1][1]) / 2,
+          (rulerPoints[0][2] + rulerPoints[1][2]) / 2,
+        ]
+      : null;
+
   const presetCfg = getCameraPresetConfig(cameraPreset);
 
   return (
@@ -493,7 +551,12 @@ export function InteractiveModelCanvas({
                 width: "100%",
                 height: "100%",
                 backgroundColor: "transparent",
+                cursor:
+                  interactionMode === "ruler" || interactionMode === "pin"
+                    ? "crosshair"
+                    : undefined,
               }}
+              onClick={handleSurfaceClick}
             >
               <div slot="progress-bar" className="hidden" aria-hidden="true" />
               {dimensions && box && loaded
@@ -505,6 +568,71 @@ export function InteractiveModelCanvas({
                       className="pointer-events-none whitespace-nowrap rounded-[6px] border border-copper/60 bg-obsidian/85 px-2 py-0.5 font-mono text-[11px] text-ink-primary"
                     >
                       {dimensionLabel(dimensions, index, box.size[index]!)}
+                    </div>
+                  ))
+                : null}
+              {loaded && rulerPoints ? (
+                <div
+                  slot="hotspot-ruler-a"
+                  data-position={rulerPoints[0].map((v) => `${v}m`).join(" ")}
+                  className="pointer-events-none rounded-full border border-copper bg-obsidian/95 px-1.5 py-0.5 font-mono text-[10px] font-bold text-copper shadow-sm"
+                >
+                  A
+                </div>
+              ) : null}
+              {loaded && rulerPoints?.[1] ? (
+                <div
+                  slot="hotspot-ruler-b"
+                  data-position={rulerPoints[1].map((v) => `${v}m`).join(" ")}
+                  className="pointer-events-none rounded-full border border-copper bg-obsidian/95 px-1.5 py-0.5 font-mono text-[10px] font-bold text-copper shadow-sm"
+                >
+                  B
+                </div>
+              ) : null}
+              {loaded && rulerMidpoint && rulerDistanceLabel ? (
+                <div
+                  slot="hotspot-ruler-mid"
+                  data-position={rulerMidpoint.map((v) => `${v}m`).join(" ")}
+                  className="pointer-events-none whitespace-nowrap rounded-[7px] border border-copper bg-obsidian/95 px-2.5 py-1 font-mono text-[11px] font-medium text-copper shadow-md"
+                >
+                  A↔B: {rulerDistanceLabel}
+                </div>
+              ) : null}
+              {loaded
+                ? annotations.map((pin, idx) => (
+                    <div
+                      key={pin.id}
+                      slot={`hotspot-pin-${pin.id}`}
+                      data-position={pin.position.map((v) => `${v}m`).join(" ")}
+                      data-normal={pin.normal.join(" ")}
+                      onClick={(ev) => ev.stopPropagation()}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-copper bg-obsidian/95 px-2 py-0.5 text-[11px] font-semibold text-copper shadow-sm"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActivePinId((prev) => (prev === pin.id ? null : pin.id))
+                        }
+                        aria-label={`Annotation ${idx + 1}: ${pin.label}`}
+                        className="inline-flex items-center gap-1.5"
+                      >
+                        <span>{idx + 1}</span>
+                        {activePinId === pin.id ? (
+                          <span className="max-w-[180px] truncate font-normal text-ink-primary">
+                            {pin.label}
+                          </span>
+                        ) : null}
+                      </button>
+                      {activePinId === pin.id && onDeleteAnnotation ? (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteAnnotation(pin.id)}
+                          aria-label={`Delete annotation ${pin.label}`}
+                          className="ml-1 rounded px-1 text-[10px] font-medium text-red-300 hover:bg-red-500/15"
+                        >
+                          ×
+                        </button>
+                      ) : null}
                     </div>
                   ))
                 : null}

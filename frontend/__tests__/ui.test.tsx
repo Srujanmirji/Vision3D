@@ -87,9 +87,8 @@ describe("LandingPage and ExportDialog", () => {
     expect(screen.getByText("Export 3D Model")).toBeInTheDocument();
     expect(screen.getByText(".glb (glTF 2.0)")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Download GLB/i })).toBeInTheDocument();
-    expect(
-      screen.getByText(/OBJ and STL export are not available/i)
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Download OBJ/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Download STL/i })).toBeInTheDocument();
   });
 });
 

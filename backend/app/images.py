@@ -2,11 +2,14 @@ import base64
 from io import BytesIO
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
+from scipy.ndimage import binary_dilation, binary_erosion, label, sobel  # type: ignore[import-untyped]
 
 from local_sf3d.foreground import apply_mask, foreground_box, frame_foreground
 
 from .schemas import Failure, ForegroundPreview
+from .texture import to_lab
 
 FORMATS = {"JPEG", "PNG", "WEBP"}
 MAX_PIXELS = 25_000_000
@@ -53,6 +56,63 @@ def apply_reviewed_mask(photo: Path, raw: bytes) -> None:
         framed.save(photo, format="PNG")
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
         raise Failure("INVALID_MASK", "Use a nonempty PNG mask matching the oriented photo.", 422) from exc
+
+
+def clear_enclosed_holes(photo: Path, mask_path: Path) -> int:
+    """Clear strictly interior background islands (e.g., mug handle or headphone arch openings) in `mask_path`.
+
+    Only removes components completely enclosed inside the eroded foreground silhouette that closely match the
+    outer background CIE L*a*b* distribution and have a strong Lab edge gradient along their perimeter.
+    Returns the number of cleared hole components."""
+    with Image.open(photo) as img_file, Image.open(mask_path) as mask_file:
+        rgb = np.asarray(img_file.convert("RGB"), dtype=np.float32) / 255.0
+        alpha = np.asarray(mask_file.convert("L"), dtype=np.uint8).copy()
+
+    fg = alpha >= 128
+    bg = alpha <= 16
+    fg_area = int(fg.sum())
+    if fg_area < 256 or int(bg.sum()) < 128:
+        return 0
+
+    lab = to_lab(rgb)
+    bg_samples = lab[bg]
+    bg_median = np.median(bg_samples, axis=0)
+    bg_spread = float(np.clip(np.quantile(np.linalg.norm(bg_samples - bg_median, axis=-1), 0.85), 4.5, 11.0))
+
+    interior = binary_erosion(fg, iterations=4)
+    if not interior.any():
+        return 0
+
+    dist_to_bg = np.linalg.norm(lab - bg_median, axis=-1)
+    candidates = interior & (dist_to_bg <= bg_spread + 2.5)
+    if not candidates.any():
+        return 0
+
+    grad_l = np.hypot(sobel(lab[..., 0], axis=0), sobel(lab[..., 0], axis=1)) / 8.0
+    grad_ab = np.hypot(sobel(lab[..., 1], axis=0), sobel(lab[..., 1], axis=1)) / 8.0
+    edge_strength = np.maximum(grad_l, grad_ab)
+
+    components, count = label(candidates)
+    outer_guard = ~binary_erosion(fg, iterations=2)
+    cleared = 0
+    for comp_id in range(1, int(count) + 1):
+        region = components == comp_id
+        area = int(region.sum())
+        if not (max(16, int(fg_area * 0.0008)) <= area <= int(fg_area * 0.28)):
+            continue
+        if (region & outer_guard).any():
+            continue
+        rim = binary_dilation(region, iterations=2) & ~region
+        if not rim.any() or float(np.median(edge_strength[rim])) < 3.5:
+            continue
+        alpha[region] = 0
+        soft_rim = binary_dilation(region, iterations=1) & ~region
+        alpha[soft_rim] = np.minimum(alpha[soft_rim], 96)
+        cleared += 1
+
+    if cleared > 0:
+        Image.fromarray(alpha, mode="L").save(mask_path, format="PNG")
+    return cleared
 
 
 def foreground_preview(photo: Path, mask_path: Path) -> ForegroundPreview:

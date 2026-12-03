@@ -195,7 +195,7 @@ def build(
     mesh.visual = trimesh.visual.TextureVisuals(uv=uv)  # type: ignore[no-untyped-call]
 
     points, colours = _surface_colours(coloured, COLOUR_SAMPLES)
-    rows, cols, texels, _ = _surface_atlas(mesh, ATLAS)
+    rows, cols, texels, _, _ = _surface_atlas(mesh, ATLAS)
     distance, nearest = cKDTree(points).query(texels, k=4)
     weight = 1 / np.maximum(distance, 1e-6)
     atlas = np.zeros((ATLAS, ATLAS, 3), np.float32)

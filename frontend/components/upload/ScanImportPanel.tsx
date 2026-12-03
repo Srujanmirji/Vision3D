@@ -1,9 +1,10 @@
 "use client";
 
 import { useId, useRef, useState, type ChangeEvent } from "react";
-import { Box, Images } from "lucide-react";
+import { Box, Film, Images } from "lucide-react";
 import { AlertBanner, Button } from "@/components/ui";
 import { createScanJob, formatUserError, importModel } from "@/lib/api";
+import { extractWalkaroundKeyframes } from "@/lib/videoFrames";
 
 export interface ScanImportPanelProps {
   scanAvailable: boolean;
@@ -24,9 +25,11 @@ export function ScanImportPanel({
   const photosId = useId();
   const modelId = useId();
   const photosRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLInputElement>(null);
   const modelRef = useRef<HTMLInputElement>(null);
   const [photos, setPhotos] = useState<File[]>([]);
-  const [busy, setBusy] = useState<"scan" | "import" | null>(null);
+  const [busy, setBusy] = useState<"scan" | "import" | "video" | null>(null);
+  const [videoSummary, setVideoSummary] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [min, max] = photoRange;
   const countError =
@@ -36,7 +39,27 @@ export function ScanImportPanel({
 
   function handlePhotos(event: ChangeEvent<HTMLInputElement>) {
     setError(null);
+    setVideoSummary(null);
     setPhotos(Array.from(event.target.files ?? []));
+  }
+
+  async function handleScanVideo(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setBusy("video");
+    setError(null);
+    setVideoSummary(null);
+    try {
+      const targetFrames = Math.min(max, Math.max(min, 28));
+      const { files } = await extractWalkaroundKeyframes(file, targetFrames, { oversample: 2 });
+      setPhotos(files);
+      setVideoSummary(`Extracted ${files.length} sharp walk-around keyframes ready for Scan.`);
+    } catch (failure) {
+      setError(formatUserError(failure).message);
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function run(kind: "scan" | "import", start: () => Promise<{ job_id: string }>) {
@@ -101,16 +124,38 @@ export function ScanImportPanel({
             className="min-h-[44px] text-xs text-ink-secondary file:mr-3 file:min-h-[44px] file:rounded-[10px] file:border file:border-border-subtle file:bg-raised file:px-3 file:text-xs file:font-medium file:text-ink-primary"
           />
           {countError ? <p className="text-xs text-red-300">{countError}</p> : null}
-          <Button
-            size="lg"
-            variant="secondary"
-            onClick={() => void run("scan", () => createScanJob(photos))}
-            disabled={disabled || busy !== null || !photos.length || Boolean(countError)}
-            loading={busy === "scan"}
-          >
-            <Images aria-hidden="true" className="size-4" />
-            {busy === "scan" ? "Uploading photos…" : photos.length ? `Scan ${photos.length} photos` : "Scan photos"}
-          </Button>
+          {videoSummary ? <p role="status" className="text-xs text-emerald-300">{videoSummary}</p> : null}
+          <input
+            ref={videoRef}
+            type="file"
+            accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+            className="sr-only"
+            aria-label="Extract scan keyframes from walk-around video"
+            disabled={disabled || busy !== null}
+            onChange={(e) => void handleScanVideo(e)}
+          />
+          <div className="flex flex-col gap-2">
+            <Button
+              size="lg"
+              variant="secondary"
+              onClick={() => void run("scan", () => createScanJob(photos))}
+              disabled={disabled || busy !== null || !photos.length || Boolean(countError)}
+              loading={busy === "scan"}
+            >
+              <Images aria-hidden="true" className="size-4" />
+              {busy === "scan" ? "Uploading photos…" : photos.length ? `Scan ${photos.length} photos` : "Scan photos"}
+            </Button>
+            <Button
+              size="lg"
+              variant="ghost"
+              loading={busy === "video"}
+              disabled={disabled || busy !== null}
+              onClick={() => videoRef.current?.click()}
+            >
+              <Film aria-hidden="true" className="size-4 text-copper" />
+              {busy === "video" ? "Extracting sharp frames…" : "Or extract frames from walk-around video"}
+            </Button>
+          </div>
         </div>
       ) : (
         <p className="text-xs text-ink-secondary">

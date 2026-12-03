@@ -7,6 +7,7 @@ import {
   formatUserError,
   improveModel,
   savePlacement,
+  type MaterialPreset,
   type MeasuredAxis,
   type ModelAsset,
   type Placement,
@@ -48,6 +49,15 @@ const TURNS: readonly { label: string; axis: [number, number, number]; degrees: 
   { label: "Roll right", axis: [0, 0, 1], degrees: -90 },
 ];
 
+const MATERIAL_OPTIONS: readonly { id: MaterialPreset; label: string }[] = [
+  { id: "default", label: "Original" },
+  { id: "matte", label: "Matte" },
+  { id: "plastic", label: "Glossy Plastic" },
+  { id: "ceramic", label: "Glazed Ceramic" },
+  { id: "metal", label: "Brushed Metal" },
+  { id: "frosted_glass", label: "Frosted Glass" },
+];
+
 function savedLengths(placement: Placement): SideLengths {
   const lengths: SideLengths = { width: "", height: "", depth: "" };
   for (const { axis, meters } of placement.measurements) lengths[axis] = lengthText(meters, placement.unit);
@@ -74,6 +84,7 @@ export function SourceFidelityPanel({
   const [unit, setUnit] = useState<SizeUnit>(saved.unit);
   const [lengths, setLengths] = useState<SideLengths>(() => savedLengths(saved));
   const [stretch, setStretch] = useState(saved.stretch);
+  const [material, setMaterial] = useState<MaterialPreset>(saved.material ?? "default");
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ tone: "error" | "info"; text: string } | null>(null);
 
@@ -130,7 +141,14 @@ export function SourceFidelityPanel({
       const value = metres[axis];
       return value === null ? [] : [{ axis, meters: value }];
     });
-    void save({ rotation, on_floor: onFloor, measurements, stretch: stretch && measurements.length > 1, unit });
+    void save({
+      rotation,
+      on_floor: onFloor,
+      measurements,
+      stretch: stretch && measurements.length > 1,
+      unit,
+      material,
+    });
   }
 
   function handleUnitChange(next: SizeUnit) {
@@ -152,6 +170,7 @@ export function SourceFidelityPanel({
     setLengths(savedLengths(IDENTITY_PLACEMENT));
     setStretch(false);
     setUnit(IDENTITY_PLACEMENT.unit);
+    setMaterial("default");
     void save(IDENTITY_PLACEMENT);
   }
 
@@ -329,6 +348,32 @@ export function SourceFidelityPanel({
           disabled={saving}
           className="min-h-[44px] py-3"
         />
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-ink-primary">
+            PBR surface finish (applied to GLB, USDZ &amp; AR)
+          </span>
+          <div role="group" aria-label="PBR surface material preset" className="flex flex-wrap gap-1.5">
+            {MATERIAL_OPTIONS.map((item) => {
+              const active = material === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={saving}
+                  aria-pressed={active}
+                  onClick={() => setMaterial(item.id)}
+                  className={`min-h-[34px] rounded-[8px] border px-2.5 py-1 text-xs font-medium transition-colors ${
+                    active
+                      ? "border-copper/60 bg-copper/15 text-copper"
+                      : "border-border-subtle bg-obsidian/55 text-ink-secondary hover:text-ink-primary"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <SizeControls
           model={model}
           unit={unit}

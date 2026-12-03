@@ -1,5 +1,33 @@
 # Vision3D engineering handoff
 
+## Phone video capture — 2 December 2026
+
+Four-photo QR capture offers **Extract 4 views from video**. Guided Capture links expose it through **Use my own photos or video**. The browser picks four frames in Front, Right, Back, Left order and fills the editable slots. The video stays on the device. Only the chosen photos are sent when the user submits, and existing Top and Bottom photos remain selected. The extractor samples by time and sharpness. Review the angles before sending.
+
+Chromium decoded an MP4 and populated all four JPEG previews at 375 px. The browser check used the real extractor and a fixture capture token. The phone integration test covered replacing a frame and submitting the correct files. ESLint, TypeScript, 114 frontend tests, and the production build passed. Ruff, mypy, and 111 backend tests passed, with four skipped. Physical iPhone and Android decoding remain unverified.
+
+Safari follow-up. The decoder now waits for video data before the first seek and keeps its muted inline media element attached until cleanup. It infers the media type from the extension when the picker supplies a generic type. macOS WebKit produced four distinct JPEGs from AVC MP4 and HEVC MOV, and Chromium passed the AVC test. The clip from the reported iPhone failure was unavailable for verification.
+
+## Rebuild texture — 30 November 2026
+
+On the detail page for a multiview model, **Rebuild texture** takes a front photo and at least one other side. Top and Bottom are optional. The local worker uses the existing cut-out and texture projection steps and compares oriented triangles against the saved mesh before publishing. The comparison opens in Unlit with shared camera presets. The owner can save the draft as a separate model or discard it. The original and its share links remain available. The API advertises `rebuild_texture` when the local Hunyuan installation is configured. See [API.md](API.md) for routes and draft retention.
+
+An isolated production frontend and local FastAPI backend rebuilt the Nivea bottle from four real photos in 90.8 seconds from browser submission to comparison. The downloaded preview and saved GLB matched byte for byte. The original and rebuilt files had the same coordinates and winding for all 40,000 triangles. The browser verified private access, library visibility, comparison and download. Ruff, mypy, TypeScript, ESLint, 107 backend tests with four skipped, 107 frontend tests and the production build passed.
+
+The rebuild uses the existing texture bake. The bottle-specific glare test and an overhead-photo comparison remain research work. The feature has no public deployment.
+
+## Detail-preserving mesh reduction — 30 November 2026
+
+The Hunyuan multiview worker uses `local_hunyuan/detail_reduction.py` to compare the existing output with a crease-weighted candidate at the current triangle budget. The candidate must preserve geometry checks and improve sampled sharp-region distance before being selected. The worker uses PyMeshLab already installed by the Hunyuan setup. A direct worker run includes the selected method in its JSON diagnostic.
+
+The benchmark used the real worker environment and frozen dense outputs from three archived reconstructions. It preserved the thin ring opening and improved crease measurements for the electronics, chair and shoe at equal face counts. See [the reconstruction report](RECONSTRUCTION_QUALITY_REPORT.md) for the split between the weighting experiment and the worker comparison. Production rollout and fresh capture-to-GLB acceptance are pending.
+
+## Multiview texture quality — 30 November 2026
+
+The local multiview texture bake selects a primary camera per connected group of near-tie faces, blends only agreeing colours, matches exposure and white balance from reliable side-view overlap, and restricts Top and Bottom to near-horizontal surfaces. The model schema and manual or Guided Capture flows need no frontend changes.
+
+The five frozen-mesh synthetic comparisons all reduced mean colour error against their supplied view sets. A controlled bottom-photo regression verifies that side bevels keep their original colour even when an incorrectly coloured Bottom photo has a perfect outline fit. See [the reconstruction report](RECONSTRUCTION_QUALITY_REPORT.md) for the measured geometries, colour errors, timings and limits. Real-photo validation and the camera and geometry phases remain open. Production has not switched to this bake.
+
 ## Guided Capture first slice — 29 November 2026
 
 **Guided Capture** is the third Input Images option when the backend advertises four-photo mode. It can start on the current device or add `views=1&guided=1` to the existing expiring phone capture link. It uses the existing foreground preview and multiview generation endpoints. The printable sheet is at `/guided-capture-turntable.html`.

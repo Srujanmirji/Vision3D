@@ -13,6 +13,7 @@ import {
   type GenerationMode,
 } from "@/lib/api";
 import { FourViewPicker } from "@/components/upload/FourViewPicker";
+import { FourViewVideoPicker } from "@/components/upload/FourViewVideoPicker";
 import { GuidedCapture } from "@/components/upload/guided/GuidedCapture";
 import { DEFAULT_MAX_UPLOAD_BYTES, validateImageFile, type ValidatedImageInfo } from "@/lib/validation";
 import { PhotoTips } from "@/components/upload/PhotoTips";
@@ -51,6 +52,7 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
   const [detailViews, setDetailViews] = useState(false);
   const [foregroundPreview, setForegroundPreview] = useState(false);
   const [views, setViews] = useState<FourViews>({});
+  const [extractingVideo, setExtractingVideo] = useState(false);
   const viewsMode = askedForViews && fourViewMode;
   const guidedMode = viewsMode && askedForGuide && !ownPhotos;
   const viewCount = Object.keys(views).length;
@@ -213,7 +215,15 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
                 plus at least one more side.
               </p>
             </div>
-            <FourViewPicker value={views} onChange={setViews} disabled={stage === "sending"} detailViews={detailViews} />
+            <FourViewVideoPicker
+              disabled={stage === "sending"}
+              onExtractingChange={setExtractingVideo}
+              onExtract={(extracted) => {
+                setError(null);
+                setViews((current) => ({ ...current, ...extracted }));
+              }}
+            />
+            <FourViewPicker value={views} onChange={setViews} disabled={stage === "sending" || extractingVideo} detailViews={detailViews} />
             {error && <AlertBanner tone="error">{error}</AlertBanner>}
             <p className="text-xs text-ink-secondary">
               Your photos are processed on the Vision3D server only (location data removed).
@@ -221,7 +231,7 @@ export default function PhoneCapturePage({ params }: CapturePageProps) {
             <Button
               variant="primary"
               size="lg"
-              disabled={!viewsReady}
+              disabled={!viewsReady || extractingVideo}
               loading={stage === "sending"}
               onClick={() => void send()}
             >

@@ -1,6 +1,7 @@
+import math
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from .fidelity import Fidelity, PhotoCamera
 from .hybrid import HybridReport
@@ -64,6 +65,67 @@ class MeshInfo(BaseModel):
     multiview: MultiviewReport | None = None
 
 
+class Annotation(BaseModel):
+    id: str = Field(min_length=1, max_length=32)
+    position: tuple[float, float, float]
+    normal: tuple[float, float, float] = (0.0, 1.0, 0.0)
+    label: str = Field(min_length=1, max_length=120)
+
+    @field_validator("position", "normal")
+    @classmethod
+    def finite_vector(cls, value: tuple[float, float, float]) -> tuple[float, float, float]:
+        if not all(math.isfinite(part) and abs(part) <= 10_000 for part in value):
+            raise ValueError("coordinates must be finite numbers")
+        return (float(value[0]), float(value[1]), float(value[2]))
+
+    @field_validator("label")
+    @classmethod
+    def clean_label(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("label cannot be empty")
+        return cleaned
+
+
+class AnnotationsUpdate(BaseModel):
+    annotations: list[Annotation] = Field(default_factory=list, max_length=24)
+
+
+class ModelUpdate(BaseModel):
+    name: str | None = None
+    tags: list[str] | None = None
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = " ".join(value.split())
+        if not 1 <= len(cleaned) <= 80:
+            raise ValueError("name must be between 1 and 80 characters")
+        return cleaned
+
+    @field_validator("tags")
+    @classmethod
+    def clean_tags(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        unique: list[str] = []
+        seen: set[str] = set()
+        for raw in value:
+            tag = " ".join(raw.split()).strip().lower()
+            if not tag:
+                continue
+            if len(tag) > 24:
+                raise ValueError("each tag must be at most 24 characters")
+            if tag not in seen:
+                seen.add(tag)
+                unique.append(tag)
+        if len(unique) > 8:
+            raise ValueError("at most 8 tags are allowed per model")
+        return unique
+
+
 class Model(MeshInfo):
     id: str
     name: str
@@ -78,6 +140,8 @@ class Model(MeshInfo):
     # Which of width, height, depth the owner measured; the others are proportional estimates.
     measured_axes: list[Axis] = []
     photo_url: str | None = None
+    tags: list[str] = []
+    annotations: list[Annotation] = []
 
 
 class ModelList(BaseModel):
@@ -110,6 +174,7 @@ class SharedAsset(BaseModel):
     measured_dimensions_m: tuple[float, float, float] | None = None
     measured_axes: list[Axis] = []
     unit: Unit = "cm"
+    annotations: list[Annotation] = []
 
 
 class Capability(BaseModel):
@@ -147,6 +212,7 @@ class Health(BaseModel):
     surface_detail_views: bool = False
     # The optional slower hybrid shape step can be requested per photo job.
     better_shape: bool = False
+    rebuild_texture: bool = False
     provider_chain: list[Capability]
     inference: InferenceHealth
 

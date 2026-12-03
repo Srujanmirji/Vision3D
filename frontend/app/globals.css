@@ -88,6 +88,20 @@ dialog.v3d-dialog:modal {
   overscroll-behavior: contain;
 }
 
+dialog.v3d-dialog.texture-comparison {
+  max-width: min(900px, calc(100vw - 32px));
+}
+
+.texture-comparison .texture-angle {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+}
+
+.texture-comparison .texture-angle[aria-pressed="true"] {
+  color: var(--accent-copper);
+  border-color: var(--accent-copper);
+}
+
 dialog.v3d-dialog::backdrop {
   background-color: rgba(10, 10, 11, 0.72);
   backdrop-filter: blur(4px);
