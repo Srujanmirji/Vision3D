@@ -74,6 +74,37 @@ describe("phone four-photo capture", () => {
     expect(api.sendViewsCapture).toHaveBeenCalledWith("tok", { front, back, bottom });
   });
 
+  it("keeps the front preview when adding another angle and asks for replacement when it cannot load", async () => {
+    let urlNumber = 0;
+    const revokeObjectURL = vi.fn();
+    Object.assign(URL, { createObjectURL: vi.fn(() => `blob:view-${++urlNumber}`), revokeObjectURL });
+    window.history.replaceState(null, "", "/capture/tok?views=1");
+    api.checkHealth.mockResolvedValue({ status: "ok", four_view_mode: true });
+    api.getCaptureInfo.mockResolvedValue({ expires_at: new Date(Date.now() + 600_000).toISOString(), received: false });
+    const { default: Page } = await import("@/app/capture/[token]/page");
+    await act(async () => { render(<Page params={Promise.resolve({ token: "tok" })} />); });
+    await screen.findByRole("heading", { name: "Photograph the object from several sides" });
+    const frontInput = screen.getByLabelText("Front photo (required)");
+    fireEvent.change(frontInput, { target: { files: [jpeg("front.jpg")] } });
+    const front = screen.getByRole("img", { name: "Front photo" });
+    const url = front.getAttribute("src");
+
+    fireEvent.change(screen.getByLabelText("Back photo"), { target: { files: [jpeg("back.jpg")] } });
+    expect(screen.getByRole("img", { name: "Front photo" })).toHaveAttribute("src", url!);
+    expect(revokeObjectURL).not.toHaveBeenCalledWith(url);
+    expect(screen.getByRole("button", { name: "Send 2 photos to computer" })).toBeEnabled();
+
+    fireEvent.error(front);
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t open the front photo");
+    expect(screen.getByRole("img", { name: "Back photo" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Send 1 photo to computer" })).toBeDisabled();
+    await act(async () => {
+      fireEvent.change(frontInput, { target: { files: [jpeg("new-front.jpg")] } });
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send 2 photos to computer" })).toBeEnabled();
+  });
+
   it("falls back to one photo when the server has no four-photo mode", async () => {
     window.history.replaceState(null, "", "/capture/tok?views=1");
     api.checkHealth.mockResolvedValue({ status: "ok", four_view_mode: false });

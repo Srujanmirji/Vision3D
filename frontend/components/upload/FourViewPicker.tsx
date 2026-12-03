@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type DragEvent } from "react";
+import { useEffect, useId, useState, type Dispatch, type DragEvent, type SetStateAction } from "react";
 import { ImagePlus, X } from "lucide-react";
 import type { FourViews, ViewName } from "@/lib/api";
 import { BLUR_THRESHOLD, photoSharpness } from "@/lib/sharpness";
@@ -22,24 +22,32 @@ const ACCEPTED = "image/jpeg,image/png,image/webp";
 
 export interface FourViewPickerProps {
   value: FourViews;
-  onChange: (next: FourViews) => void;
+  onChange: Dispatch<SetStateAction<FourViews>>;
   disabled?: boolean;
   detailViews?: boolean;
+}
+
+function PhotoPreview({ file, label, onError }: { file: File; label: string; onError: () => void }) {
+  const [preview, setPreview] = useState<{ file: File; url: string } | null>(null);
+  useEffect(() => {
+    const url = URL.createObjectURL(file);
+    setPreview({ file, url });
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  if (preview?.file !== file) return null;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img key={preview.url} src={preview.url} alt={`${label} photo`} onError={onError}
+      className="absolute inset-0 h-full w-full object-contain p-2" />
+  );
 }
 
 export function FourViewPicker({ value, onChange, disabled = false, detailViews = false }: FourViewPickerProps) {
   const baseId = useId();
   const [dragging, setDragging] = useState<ViewName | null>(null);
   const [blurry, setBlurry] = useState<FourViews>({});
-  const previews = useMemo(() => {
-    const urls: Partial<Record<ViewName, string>> = {};
-    for (const { view } of VIEW_SLOTS) {
-      const file = value[view];
-      if (file) urls[view] = URL.createObjectURL(file);
-    }
-    return urls;
-  }, [value]);
-  useEffect(() => () => Object.values(previews).forEach((url) => url && URL.revokeObjectURL(url)), [previews]);
+  const [failedViews, setFailedViews] = useState<Partial<Record<ViewName, boolean>>>({});
   useEffect(() => {
     let active = true;
     async function checkPhotos() {
@@ -58,10 +66,23 @@ export function FourViewPicker({ value, onChange, disabled = false, detailViews 
   }, [value]);
 
   function set(view: ViewName, file: File | undefined) {
-    const next = { ...value };
-    if (file && file.type.startsWith("image/")) next[view] = file;
-    else delete next[view];
-    onChange(next);
+    setFailedViews((current) => ({ ...current, [view]: false }));
+    onChange((current) => {
+      const next = { ...current };
+      if (file && file.type.startsWith("image/")) next[view] = file;
+      else delete next[view];
+      return next;
+    });
+  }
+
+  function failPreview(view: ViewName, file: File) {
+    setFailedViews((current) => ({ ...current, [view]: true }));
+    onChange((current) => {
+      if (current[view] !== file) return current;
+      const next = { ...current };
+      delete next[view];
+      return next;
+    });
   }
 
   function drop(view: ViewName, event: DragEvent<HTMLLabelElement>) {
@@ -73,9 +94,10 @@ export function FourViewPicker({ value, onChange, disabled = false, detailViews 
   function renderTiles(slots: readonly ViewSlot[]) {
     return slots.map(({ view, label, hint }) => {
         const id = `${baseId}-${view}`;
-        const preview = previews[view];
-        const warn = Boolean(value[view]) && blurry[view] === value[view];
-        const tile = preview
+        const file = value[view];
+        const failed = !file && Boolean(failedViews[view]);
+        const warn = Boolean(file) && blurry[view] === file;
+        const tile = file
           ? "border-solid border-copper/50 bg-obsidian"
           : dragging === view
             ? "border-dashed border-copper bg-copper/10"
@@ -93,9 +115,8 @@ export function FourViewPicker({ value, onChange, disabled = false, detailViews 
                 onDrop={(event) => drop(view, event)}
                 className={`flex aspect-square cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-[12px] border text-ink-secondary transition-colors focus-within:ring-2 focus-within:ring-copper focus-within:ring-offset-2 focus-within:ring-offset-panel ${tile} ${disabled ? "pointer-events-none opacity-60" : ""}`}
               >
-                {preview ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={preview} alt={`${label} photo`} className="absolute inset-0 h-full w-full object-contain p-2" />
+                {file ? (
+                  <PhotoPreview file={file} label={label} onError={() => failPreview(view, file)} />
                 ) : (
                   <>
                     <ImagePlus aria-hidden="true" className="size-5" />
@@ -112,7 +133,7 @@ export function FourViewPicker({ value, onChange, disabled = false, detailViews 
                   accept={ACCEPTED}
                   className="sr-only"
                   aria-label={`${label} photo${view === "front" ? " (required)" : ""}`}
-                  aria-describedby={warn ? `${id}-hint ${id}-blur` : `${id}-hint`}
+                  aria-describedby={failed ? `${id}-hint ${id}-error` : warn ? `${id}-hint ${id}-blur` : `${id}-hint`}
                   disabled={disabled}
                   onChange={(event) => {
                     set(view, event.target.files?.[0]);
@@ -120,7 +141,7 @@ export function FourViewPicker({ value, onChange, disabled = false, detailViews 
                   }}
                 />
               </label>
-              {preview ? (
+              {file ? (
                 <button
                   type="button"
                   onClick={() => set(view, undefined)}
@@ -137,6 +158,11 @@ export function FourViewPicker({ value, onChange, disabled = false, detailViews 
             <p id={`${id}-hint`} className="text-[11px] leading-snug text-ink-secondary">
               {hint}
             </p>
+            {failed ? (
+              <p id={`${id}-error`} role="alert" className="text-xs leading-snug text-red-300">
+                Couldn’t open the {label.toLowerCase()} photo. Select a JPEG, PNG, or WebP.
+              </p>
+            ) : null}
             {warn ? (
               <p id={`${id}-blur`} role="status" className="text-xs leading-snug text-copper">
                 Looks blurry - retake?
