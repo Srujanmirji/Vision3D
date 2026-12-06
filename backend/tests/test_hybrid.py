@@ -7,7 +7,7 @@ import trimesh
 import xatlas  # type: ignore[import-not-found]
 from PIL import Image
 
-from app.config import Settings
+from app.config import Settings, provider_python
 from app.fidelity import SF3D_CAMERA, project
 from app.hybrid import build, register
 from app.jobs import apply_hybrid
@@ -117,8 +117,8 @@ def test_improve_shape_copies_the_model_and_reports_a_failed_improvement(
     from app.schemas import Failure
 
     home = tmp_path / "hunyuan"
-    (home / "venv" / "bin").mkdir(parents=True)
-    (home / "venv" / "bin" / "python").touch()
+    provider_python(home).parent.mkdir(parents=True)
+    provider_python(home).touch()
     (home / "Hunyuan3D-2").mkdir()
     seen: dict[str, object] = {}
 

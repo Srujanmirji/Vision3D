@@ -2,6 +2,7 @@
 
 import json
 import stat
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -56,6 +57,7 @@ def test_round_object_rejects_a_photo_without_an_object(tmp_path: Path) -> None:
     assert failure.value.error.code == "INVALID_IMAGE"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="The cutout fixture uses a POSIX shell")
 def test_round_pipeline_cuts_out_then_builds(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     home = fake_home(tmp_path)
     cutout = tmp_path / "fixture-cutout.png"
@@ -142,6 +144,7 @@ def test_box_has_the_photo_proportions_and_front_texture(tmp_path: Path) -> None
     assert atlas[h // 4, w * 3 // 4].tolist() == pytest.approx([220, 30, 30], abs=15)  # sides: colour at that height
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="The cutout fixture uses a POSIX shell")
 def test_box_pipeline_cuts_out_then_builds(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     home = fake_home(tmp_path)
     cutout = tmp_path / "fixture-cutout.png"

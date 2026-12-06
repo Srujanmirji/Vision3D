@@ -9,18 +9,20 @@ import pytest
 from PIL import Image
 from test_local_triposr import fake_home, textured_box
 
-from app.config import Settings
+from app.config import Settings, provider_python
 from app.jobs import WARM, local_runner, sf3d_runner
 from app.main import configured_providers
 from app.providers import Provider
 from app.schemas import Failure, MeshInfo
+
+requires_posix_fixture = pytest.mark.skipif(sys.platform == "win32", reason="The provider fixture uses a POSIX shell")
 
 
 def fake_sf3d_home(tmp_path: Path, fail: bool = False, ready_delay: float = 0) -> Path:
     """A LOCAL_SF3D_HOME whose 'python' runs a tiny server that answers like local_sf3d/infer.py."""
     home = tmp_path / "sf3d-home"
     (home / "stable-fast-3d").mkdir(parents=True)
-    (home / "venv" / "bin").mkdir(parents=True)
+    provider_python(home).parent.mkdir(parents=True)
     glb = tmp_path / "sf3d-fixture.glb"
     textured_box(glb)
     server = tmp_path / "fake_sf3d.py"
@@ -38,7 +40,7 @@ for line in sys.stdin:
         shutil.copy({str(glb)!r}, job["output"])
     print(json.dumps({{"ok": not {fail!r}}}), flush=True)
 """)
-    python = home / "venv" / "bin" / "python"
+    python = provider_python(home)
     python.write_text(f'#!/bin/sh\n[ "$2" = "--serve" ] && exec {sys.executable} "{server}"\nexit 1\n')
     python.chmod(python.stat().st_mode | stat.S_IEXEC)
     return home
@@ -61,6 +63,7 @@ def test_missing_sf3d_install_fails_at_startup(tmp_path: Path) -> None:
         Settings(data=tmp_path, sf3d_home=tmp_path / "nowhere")
 
 
+@requires_posix_fixture
 def test_sf3d_runs_offline_without_token_and_keeps_the_model_loaded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -83,6 +86,7 @@ def test_sf3d_runs_offline_without_token_and_keeps_the_model_loaded(
     assert log == [f"serve|1|none|{home / 'stable-fast-3d'}", "job|True", "job|False"]
 
 
+@requires_posix_fixture
 def test_sf3d_failure_is_provider_unavailable(tmp_path: Path) -> None:
     provider = Provider("sf3d-local", "local", str(fake_sf3d_home(tmp_path, fail=True)), "sf3d", True)
 
@@ -97,6 +101,7 @@ def test_sf3d_failure_is_provider_unavailable(tmp_path: Path) -> None:
     assert failure.value.error.code == "PROVIDER_UNAVAILABLE"
 
 
+@requires_posix_fixture
 def test_only_one_model_stays_in_memory(tmp_path: Path) -> None:
     """Falling back to TripoSR replaces the SF3D process, so a small Mac never holds both models."""
     sf3d = Provider("sf3d-local", "local", str(fake_sf3d_home(tmp_path)), "sf3d", True)
@@ -117,6 +122,7 @@ def test_only_one_model_stays_in_memory(tmp_path: Path) -> None:
     assert sf3d_exit != 0 and triposr_alive == 0
 
 
+@requires_posix_fixture
 def test_cancel_while_the_model_loads_does_not_desync_the_next_job(tmp_path: Path) -> None:
     """A job cancelled before the worker says ready must not leave that unread 'ready' line for the next job."""
     provider = Provider("sf3d-local", "local", str(fake_sf3d_home(tmp_path, ready_delay=1.0)), "sf3d", True)

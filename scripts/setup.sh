@@ -18,4 +18,4 @@ command -v corepack >/dev/null || { echo "Corepack not found; install Node.js 24
 [ -f "$root/backend/.env" ] || cp "$root/backend/.env.example" "$root/backend/.env"
 [ -f "$root/frontend/.env.local" ] || cp "$root/frontend/.env.example" "$root/frontend/.env.local"
 
-echo "Setup complete. See DEPLOYMENT.md > Repeatable local setup to start both services."
+echo "Dependencies installed. See SETUP.md to build, start and verify Vision3D."

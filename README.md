@@ -19,6 +19,8 @@ No login and no billing. Each browser gets an anonymous session cookie, and mode
 
 ## Local setup
 
+For a fresh client install on native Windows, macOS, or Linux, follow the [client setup guide](SETUP.md). You can also open the clone in Codex and ask it to **set up Vision3D on this machine**.
+
 Requires Python 3.13 and Node.js 24 (Corepack supplies the pinned pnpm), on macOS or Linux.
 
 ```sh

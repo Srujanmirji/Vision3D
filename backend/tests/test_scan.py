@@ -1,6 +1,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
@@ -76,6 +77,7 @@ def test_scan_rejects_missing_or_untextured_output(tmp_path: Path) -> None:
         scan_to_glb(tmp_path / "plain", tmp_path / "raw.glb")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Apple Object Capture is unavailable on Windows")
 def test_scan_endpoint_queues_a_local_job_and_validates_the_photo_set(tmp_path: Path) -> None:
     config = Settings(data=tmp_path / "data", scan_binary=executable(tmp_path))
     with TestClient(create_app(config, scan_fixture)) as client:
@@ -150,6 +152,7 @@ def test_import_validates_an_exact_model_and_rejects_bad_files(tmp_path: Path) -
         assert terminal(client, too_dense.json()["job_id"])["error"]["code"] == "INVALID_MODEL"  # type: ignore[index]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Apple Object Capture is unavailable on Windows")
 def test_scan_runner_releases_the_warm_model_before_object_capture(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

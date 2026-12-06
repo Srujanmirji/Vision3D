@@ -12,6 +12,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from .box import DEPTH_RATIO, build_box_object
+from .config import provider_python
 from .lathe import build_round_object
 from .mesh import finish_mesh
 from .schemas import Failure
@@ -116,7 +117,7 @@ def hunyuan_env(home: Path) -> dict[str, str]:
 
 def invoke_shape(kind: Kind, home: Path, image: Path, folder: Path, limit: int) -> None:
     """Round or box mode: cut the object out, then build the shape and wrap the photo on it."""
-    python = str(home / "venv" / "bin" / "python")
+    python = str(provider_python(home))
     send(stage="provider_preprocessing")
     cutout = folder / "cutout.png"
     run_child([python, str(LOCAL_SCRIPTS / "prep.py"), str(image), str(cutout), "--cutout"], local_env(home))

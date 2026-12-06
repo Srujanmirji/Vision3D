@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
 from app.box import build_box_object
-from app.config import Settings
+from app.config import Settings, provider_python
 from app.delight import delight_pil
 from app.images import clear_enclosed_holes
 from app.lathe import build_round_object
@@ -54,12 +54,12 @@ def _png_bytes(image: Image.Image) -> bytes:
 
 def _test_settings(tmp_path: Path) -> Settings:
     sf3d_home = tmp_path / "sf3d"
-    (sf3d_home / "venv" / "bin").mkdir(parents=True)
-    (sf3d_home / "venv" / "bin" / "python").write_text("")
+    provider_python(sf3d_home).parent.mkdir(parents=True)
+    provider_python(sf3d_home).write_text("")
     (sf3d_home / "stable-fast-3d").mkdir()
     local_home = tmp_path / "local"
-    (local_home / "venv" / "bin").mkdir(parents=True)
-    (local_home / "venv" / "bin" / "python").write_text("")
+    provider_python(local_home).parent.mkdir(parents=True)
+    provider_python(local_home).write_text("")
     (local_home / "TripoSR").mkdir()
     return Settings(
         data=tmp_path / "data",

@@ -13,12 +13,14 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from test_backend import fixture_runner, photo
 
-from app.config import Settings
+from app.config import Settings, provider_python
 from app.jobs import WARM, local_runner
 from app.main import configured_providers, create_app
 from app.mesh import MAX_TRIANGLES
 from app.providers import Provider
 from app.schemas import Failure, MeshInfo
+
+requires_posix_fixture = pytest.mark.skipif(sys.platform == "win32", reason="The provider fixture uses a POSIX shell")
 
 
 def textured_box(path: Path) -> None:
@@ -37,7 +39,7 @@ def fake_home(tmp_path: Path, fail_step: str = "") -> Path:
     `infer.py --serve` runs a tiny real-Python server that answers like the real one."""
     home = tmp_path / "triposr-home"
     (home / "TripoSR").mkdir(parents=True)
-    (home / "venv" / "bin").mkdir(parents=True)
+    provider_python(home).parent.mkdir(parents=True)
     glb = tmp_path / "fixture.glb"
     textured_box(glb)
     server = tmp_path / "fake_server.py"
@@ -56,7 +58,7 @@ for line in sys.stdin:
         shutil.copy({str(glb)!r}, job["output"])
     print(json.dumps({{"ok": ok}}), flush=True)
 """)
-    python = home / "venv" / "bin" / "python"
+    python = provider_python(home)
     python.write_text(f"""#!/bin/sh
 step=$(basename "$1")
 if [ "$2" = "--serve" ]; then exec {sys.executable} "{server}"; fi
@@ -98,6 +100,7 @@ async def run_jobs(home: Path, tmp_path: Path, count: int = 1, remove: bool = Tr
     return results
 
 
+@requires_posix_fixture
 def test_local_pipeline_runs_offline_without_token_and_validates(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -110,17 +113,20 @@ def test_local_pipeline_runs_offline_without_token_and_validates(
     assert calls.count(f"prep.py|1|none|{home / 'TripoSR'}") == 2
 
 
+@requires_posix_fixture
 def test_worker_is_told_the_triangle_budget(tmp_path: Path) -> None:
     """Without the budget the worker can return 117k triangles, which the backend then rejects (A-3)."""
     asyncio.run(run_jobs(fake_home(tmp_path), tmp_path))
     assert f"job|{MAX_TRIANGLES}" in (tmp_path / "calls.log").read_text().splitlines()
 
 
+@requires_posix_fixture
 def test_local_pipeline_skips_background_removal_when_off(tmp_path: Path) -> None:
     asyncio.run(run_jobs(fake_home(tmp_path), tmp_path, remove=False))
     assert not any(c.startswith("prep.py") for c in (tmp_path / "calls.log").read_text().splitlines())
 
 
+@requires_posix_fixture
 def test_local_failures_are_reported_as_provider_unavailable(tmp_path: Path) -> None:
     for step in ("prep.py", "infer.py"):
         home = fake_home(tmp_path / step, fail_step=step)
@@ -129,6 +135,7 @@ def test_local_failures_are_reported_as_provider_unavailable(tmp_path: Path) -> 
         assert failure.value.error.code == "PROVIDER_UNAVAILABLE"
 
 
+@requires_posix_fixture
 def test_timeout_kills_a_hung_triposr_process(tmp_path: Path) -> None:
     home = fake_home(tmp_path, fail_step="hang")
     provider = Provider("triposr-local", "local", str(home), "local", True)

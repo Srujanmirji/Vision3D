@@ -2,9 +2,16 @@ import ipaddress
 import math
 import os
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
+
+
+def provider_python(home: Path) -> Path:
+    if sys.platform == "win32":
+        return home / "venv" / "Scripts" / "python.exe"
+    return home / "venv" / "bin" / "python"
 
 
 @dataclass(frozen=True)
@@ -43,21 +50,22 @@ class Settings:
         ):
             raise ValueError("Backend time limits must be finite")
         if self.local_home and not (
-            (self.local_home / "venv" / "bin" / "python").is_file() and (self.local_home / "TripoSR").is_dir()
+            provider_python(self.local_home).is_file() and (self.local_home / "TripoSR").is_dir()
         ):
-            raise ValueError(
-                "LOCAL_TRIPOSR_HOME must contain venv/ and TripoSR/; run scripts/setup-local-triposr.sh"
-            )
+            installer = "setup-local-triposr-windows.ps1" if sys.platform == "win32" else "setup-local-triposr.sh"
+            raise ValueError(f"LOCAL_TRIPOSR_HOME must contain venv/ and TripoSR/; run scripts/{installer}")
         if self.sf3d_home and not (
-            (self.sf3d_home / "venv" / "bin" / "python").is_file() and (self.sf3d_home / "stable-fast-3d").is_dir()
+            provider_python(self.sf3d_home).is_file() and (self.sf3d_home / "stable-fast-3d").is_dir()
         ):
             raise ValueError("LOCAL_SF3D_HOME must contain venv/ and stable-fast-3d/; run scripts/setup-local-sf3d.sh")
         if self.hunyuan_home and not (
-            (self.hunyuan_home / "venv" / "bin" / "python").is_file() and (self.hunyuan_home / "Hunyuan3D-2").is_dir()
+            provider_python(self.hunyuan_home).is_file() and (self.hunyuan_home / "Hunyuan3D-2").is_dir()
         ):
             raise ValueError(
                 "LOCAL_HUNYUAN_HOME must contain venv/ and Hunyuan3D-2/; run scripts/setup-local-hunyuan.sh"
             )
+        if self.scan_binary and sys.platform == "win32":
+            raise ValueError("Apple Object Capture Scan mode is unavailable on Windows. Clear LOCAL_SCAN_BINARY.")
         if self.scan_binary and not (self.scan_binary.is_file() and os.access(self.scan_binary, os.X_OK)):
             raise ValueError("LOCAL_SCAN_BINARY must be the executable built by scripts/setup-local-scan.sh")
         if self.primary_space and not re.fullmatch(r"[\w.-]+/[\w.-]+", self.primary_space, re.ASCII):

@@ -1,2 +1,6 @@
 # Coding agent instructions
 Read all project documents and inspect the reference image before implementing. Work through task.md sequentially; mark tasks complete only after tests pass. Use strict TypeScript and typed Python interfaces. Keep provider calls server-side. Do not fake generation, progress, model statistics or AR availability. Label sample assets explicitly. Do not add paid dependencies, authentication or subscriptions without approval. Validate provider capabilities before exposing settings. Preserve the approved dark copper design. Run lint, type checks and tests after each phase. Report blockers and actual test results. Never overwrite unrelated user files. Ask before incurring charges.
+
+## Setup requests
+
+If asked to set up Vision3D or “set up this website,” follow [SETUP.md](SETUP.md) and execute the applicable steps in the current environment. Default to a local install when the request supplies no public domain or hosting target. Use PowerShell for native Windows and the shell scripts for macOS or Linux. Preserve existing env files and model data, and continue with local setup while any optional deployment or provider decision is pending. Verify the running site before reporting its URL and state whether real photo generation was tested.

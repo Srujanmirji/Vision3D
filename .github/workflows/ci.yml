@@ -22,7 +22,10 @@ jobs:
       - run: for f in scripts/*.sh; do sh -n "$f"; done
 
   backend:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
       run:
@@ -59,3 +62,44 @@ jobs:
       - run: pnpm build
         env:
           NEXT_PUBLIC_PUBLIC_APP_URL: https://vision3d.example.com
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: ./scripts/setup-windows.ps1 -PythonExecutable python.exe
+      - working-directory: backend
+        run: |
+          $python = '..\.venv\Scripts\python.exe'
+          & $python -m ruff check app tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $python -m mypy app tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $python -m pytest -q
+      - working-directory: frontend
+        run: |
+          corepack.cmd pnpm lint
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          corepack.cmd pnpm typecheck
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          corepack.cmd pnpm test
+      - name: Smoke test the Windows launcher
+        run: |
+          $app = Start-Process -FilePath node.exe -ArgumentList 'scripts/start-local.mjs' -NoNewWindow -PassThru
+          try {
+            curl.exe --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://localhost:3000/api/health/live
+            if ($LASTEXITCODE) { throw 'Vision3D API failed the smoke test.' }
+            curl.exe --fail --silent --show-error --output NUL http://localhost:3000/
+            if ($LASTEXITCODE) { throw 'Vision3D frontend failed the smoke test.' }
+            $health = Invoke-RestMethod http://localhost:3000/api/health
+            if ($health.scan_mode -or $health.status -ne 'degraded') { throw 'Unexpected fresh install capabilities.' }
+          } finally {
+            if (-not $app.HasExited) { taskkill.exe /PID $app.Id /T /F | Out-Null }
+          }

@@ -1,14 +1,19 @@
-import fcntl
 import hashlib
 import hmac
 import json
 import secrets
 import shutil
 import sqlite3
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 from .config import Settings
 from .fidelity import PhotoCamera
@@ -30,9 +35,13 @@ class Storage:
         self.work = root / "work"
         self.models = root / "models"
         self.models.mkdir(exist_ok=True, mode=0o700)
-        self.lock = (root / ".lock").open("ab")
+        self.lock = (root / ".lock").open("a+b")
         try:
-            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if sys.platform == "win32":
+                self.lock.seek(0)
+                msvcrt.locking(self.lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             self.lock.close()
             raise RuntimeError("Another backend process owns this data directory") from None

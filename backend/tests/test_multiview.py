@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from test_backend import colored_box, photo, terminal
 
-from app.config import Settings
+from app.config import Settings, provider_python
 from app.main import create_app
 from app.mesh import finish_mesh, load_mesh
 from app.multiview import (
@@ -229,8 +229,8 @@ def test_views_endpoint_needs_the_install_front_and_one_more_side(tmp_path: Path
         assert client.post("/v1/views", files=files).json()["error"]["code"] == "FOUR_VIEW_UNAVAILABLE"
 
     home = tmp_path / "hunyuan"
-    (home / "venv" / "bin").mkdir(parents=True)
-    (home / "venv" / "bin" / "python").touch()
+    provider_python(home).parent.mkdir(parents=True)
+    provider_python(home).touch()
     (home / "Hunyuan3D-2").mkdir()
     with TestClient(create_app(Settings(data=tmp_path / "b", hunyuan_home=home), runner)) as client:
         assert client.get("/health").json()["four_view_mode"] is True
@@ -264,8 +264,8 @@ def test_texture_preview_is_private_until_saved(tmp_path: Path) -> None:
         )
 
     home = tmp_path / "hunyuan"
-    (home / "venv/bin").mkdir(parents=True)
-    (home / "venv/bin/python").touch()
+    provider_python(home).parent.mkdir(parents=True)
+    provider_python(home).touch()
     (home / "Hunyuan3D-2").mkdir()
     config = Settings(data=tmp_path / "data", hunyuan_home=home)
     uploads = {view: (f"{view}.jpg", photo(), "image/jpeg") for view in ("front", "back", "top")}
@@ -317,8 +317,8 @@ def test_phone_link_sends_six_photos_to_the_desktop_session(tmp_path: Path) -> N
         return finish_mesh(folder / "raw.glb", folder / "model.glb", config.max_model, False)
 
     home = tmp_path / "hunyuan"
-    (home / "venv" / "bin").mkdir(parents=True)
-    (home / "venv" / "bin" / "python").touch()
+    provider_python(home).parent.mkdir(parents=True)
+    provider_python(home).touch()
     (home / "Hunyuan3D-2").mkdir()
     origin = "https://vision.example.com"
     config = Settings(data=tmp_path / "data", hunyuan_home=home, public_app=origin)
@@ -354,8 +354,8 @@ def test_better_shape_is_opt_in_per_photo_job(tmp_path: Path) -> None:
         assert refused.json()["error"]["code"] == "BETTER_SHAPE_UNAVAILABLE"
 
     home = tmp_path / "hunyuan"
-    (home / "venv" / "bin").mkdir(parents=True)
-    (home / "venv" / "bin" / "python").touch()
+    provider_python(home).parent.mkdir(parents=True)
+    provider_python(home).touch()
     (home / "Hunyuan3D-2").mkdir()
     config = Settings(data=tmp_path / "b", hunyuan_home=home, community_demo=True)
     with TestClient(create_app(config, runner)) as client:
@@ -388,8 +388,8 @@ def test_six_photo_uploads_respect_the_multiview_body_limit(tmp_path: Path) -> N
 
     data = noisy_jpeg()
     home = tmp_path / "hunyuan"
-    (home / "venv" / "bin").mkdir(parents=True)
-    (home / "venv" / "bin" / "python").touch()
+    provider_python(home).parent.mkdir(parents=True)
+    provider_python(home).touch()
     (home / "Hunyuan3D-2").mkdir()
     origin = "https://vision.example.com"
     limit = len(data) + 20_000

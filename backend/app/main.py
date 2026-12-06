@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
-from .config import Settings
+from .config import Settings, provider_python
 from .export import ExportFormat, export_glb, export_obj_zip, export_stl
 from .fidelity import PhotoCamera
 from .images import (
@@ -402,7 +402,7 @@ def create_app(
                 try:
                     async with asyncio.timeout(20):
                         await run_step([
-                            str(home / "venv/bin/python"), str(SF3D_SCRIPT.with_name("segment.py")),
+                            str(provider_python(home)), str(SF3D_SCRIPT.with_name("segment.py")),
                             str(source), str(mask),
                         ], sf3d_env(home))
                 except TimeoutError as exc:

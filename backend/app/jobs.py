@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import shutil
-import signal
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -14,7 +13,7 @@ import numpy as np
 import trimesh
 from PIL import Image
 
-from .config import Settings
+from .config import Settings, provider_python
 from .delight import delight_pil
 from .fidelity import SF3D_CAMERA, compare
 from .hybrid import build as build_hybrid
@@ -124,10 +123,11 @@ class WarmModel:
         self.loop: asyncio.AbstractEventLoop | None = None
 
     def forget_foreign(self) -> None:
-        """A process started by another event loop cannot be awaited here: kill it by PID."""
+        """A process started by another event loop can be killed here, but cannot be awaited."""
         if self.process and self.loop is not asyncio.get_running_loop():
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(self.process.pid, signal.SIGKILL)
+            if self.process.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    self.process.kill()
             self.process = None
 
     async def start(self, command: tuple[str, ...], env: dict[str, str]) -> asyncio.subprocess.Process:
@@ -210,13 +210,13 @@ async def local_runner(
     prepared = folder.parent / "input.png"
     if remove:
         stage("provider_preprocessing")
-        python = str(home / "venv" / "bin" / "python")
+        python = str(provider_python(home))
         cutout = folder / "foreground.png"
         await run_step([python, str(LOCAL_SCRIPTS / "prep.py"), str(prepared), str(cutout)], local_env(home))
         prepared = cutout
     stage("provider_running")
     raw = folder / "raw.glb"
-    command = (str(home / "venv" / "bin" / "python"), str(LOCAL_SCRIPTS / "infer.py"), "--serve")
+    command = (str(provider_python(home)), str(LOCAL_SCRIPTS / "infer.py"), "--serve")
     request = {
         "input": str(prepared), "output": str(raw),
         "resolution": LOCAL_MESH_RESOLUTION, "texture": LOCAL_TEXTURE_RESOLUTION,
@@ -238,7 +238,7 @@ async def sf3d_runner(
     home = Path(provider.space)
     stage("provider_running")
     raw = folder / "raw.glb"
-    command = (str(home / "venv" / "bin" / "python"), str(SF3D_SCRIPT), "--serve")
+    command = (str(provider_python(home)), str(SF3D_SCRIPT), "--serve")
     photo = folder / "photo.png"
     request = {
         "input": str(folder.parent / "input.png"),
@@ -268,7 +268,7 @@ async def refine_shape(
     that disagrees with SF3D's keeps the SF3D model."""
     # One model in memory at a time (8 GB Macs); the next photo job reloads SF3D.
     await WARM.stop()
-    command = [str(home / "venv" / "bin" / "python"), str(HUNYUAN_SCRIPT), str(folder / "photo.png")]
+    command = [str(provider_python(home)), str(HUNYUAN_SCRIPT), str(folder / "photo.png")]
     try:
         async with asyncio.timeout(HUNYUAN_TIMEOUT):
             await run_step([*command, str(folder / "shape.glb")], hunyuan_env(home), "Hunyuan3D-2mini failed.")
@@ -438,7 +438,7 @@ async def views_runner(
     home = Path(provider.space)
     views = folder.parent / "views"
     await WARM.stop()  # one model in memory at a time
-    command = [str(home / "venv" / "bin" / "python"), str(MULTIVIEW_SCRIPT), str(views), str(folder / "shape.glb")]
+    command = [str(provider_python(home)), str(MULTIVIEW_SCRIPT), str(views), str(folder / "shape.glb")]
     async with asyncio.timeout(VIEWS_TIMEOUT):
         await run_step(command, hunyuan_env(home), "Four-photo reconstruction failed. Retake the photos on a plain background.")
     stage("validating")
@@ -471,7 +471,7 @@ async def retexture_runner(
     await WARM.stop()
     stage("provider_preprocessing")
     await run_step(
-        [str(home / "venv/bin/python"), str(MULTIVIEW_SCRIPT), str(views), "--cutouts-only"],
+        [str(provider_python(home)), str(MULTIVIEW_SCRIPT), str(views), "--cutouts-only"],
         hunyuan_env(home),
     )
     stage("rebuilding_texture")
@@ -587,6 +587,15 @@ async def subprocess_runner(
         raise Failure(error, ERRORS.get(error, ERRORS["PROVIDER_UNAVAILABLE"]))
     finally:
         if process.returncode is None:
+            # Windows termination does not run the wrapper's SIGTERM handler. Stop its cutout child too.
+            if sys.platform == "win32" and provider.kind in ("round", "box"):
+                taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "taskkill.exe"
+                with contextlib.suppress(OSError, TimeoutError):
+                    killer = await asyncio.create_subprocess_exec(
+                        str(taskkill), "/PID", str(process.pid), "/T", "/F",
+                        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                    )
+                    await asyncio.wait_for(killer.wait(), timeout=2)
             try:
                 process.terminate()
             except ProcessLookupError:
